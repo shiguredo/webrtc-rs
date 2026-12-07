@@ -367,7 +367,7 @@ impl<'a> StringVectorRefMut<'a> {
     }
 }
 
-/// std::map<std::string, std::string> の借用ラッパー。
+/// `webrtc::CodecParameterMap` の読み取り専用の借用ラッパー。
 #[derive(Clone, Copy)]
 pub struct MapStringStringRef<'a> {
     raw: ConstNonNull<ffi::std_map_string_string>,
@@ -412,7 +412,7 @@ impl<'a> MapStringStringRef<'a> {
     }
 }
 
-/// std::map<std::string, std::string> の可変借用ラッパー。
+/// `webrtc::CodecParameterMap` の可変借用ラッパー。
 pub struct MapStringStringRefMut<'a> {
     raw: NonNull<ffi::std_map_string_string>,
     _marker: PhantomData<&'a mut ffi::std_map_string_string>,

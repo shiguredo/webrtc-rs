@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +11,7 @@
 #include <absl/container/inlined_vector.h>
 
 // WebRTC
+#include <api/rtp_parameters.h>
 #include <api/video_codecs/scalability_mode.h>
 #include <api/video_codecs/sdp_video_format.h>
 
@@ -119,10 +119,10 @@ webrtc_SdpVideoFormat_new_with_parameters(
     size_t scalability_modes_len) {
   assert(name != nullptr);
   std::string n(name, name_len);
-  std::map<std::string, std::string> params;
+  webrtc::CodecParameterMap params;
   if (parameters != nullptr) {
     auto parameter_map =
-        reinterpret_cast<const std::map<std::string, std::string>*>(parameters);
+        reinterpret_cast<const webrtc::CodecParameterMap*>(parameters);
     params = *parameter_map;
   }
 

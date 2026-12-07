@@ -2,13 +2,13 @@
 
 #include <cassert>
 #include <cstddef>
-#include <map>
 #include <memory>
 #include <string>
 #include <utility>
 
 // WebRTC
 #include <api/audio_codecs/audio_format.h>
+#include <api/rtp_parameters.h>
 
 #include "../../common.h"
 #include "../../common.impl.h"
@@ -47,7 +47,7 @@ webrtc_SdpAudioFormat_new_with_parameters(
   webrtc::CodecParameterMap params;
   if (parameters != nullptr) {
     auto parameter_map =
-        reinterpret_cast<const std::map<std::string, std::string>*>(parameters);
+        reinterpret_cast<const webrtc::CodecParameterMap*>(parameters);
     params = *parameter_map;
   }
   auto fmt = std::make_unique<webrtc::SdpAudioFormat>(
@@ -131,7 +131,7 @@ WEBRTC_EXPORT void webrtc_SdpAudioFormat_set_parameters(
     const struct std_map_string_string* parameters) {
   auto fmt = reinterpret_cast<webrtc::SdpAudioFormat*>(self);
   auto cpp_params =
-      reinterpret_cast<const std::map<std::string, std::string>*>(parameters);
+      reinterpret_cast<const webrtc::CodecParameterMap*>(parameters);
   fmt->parameters = *cpp_params;
 }
 

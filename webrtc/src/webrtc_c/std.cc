@@ -2,10 +2,12 @@
 
 #include <stddef.h>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>  // IWYU pragma: keep
+
+// WebRTC
+#include <api/rtp_parameters.h>
 
 #include "common.h"
 #include "common.impl.h"
@@ -77,13 +79,13 @@ WEBRTC_EXPORT void webrtc_uint32_vector_push_back_value(
 }
 
 // -------------------------
-// std::map<std::string, std::string>
+// webrtc::CodecParameterMap
 // -------------------------
 
 extern "C" {
 struct std_map_string_string_iter {
-  const std::map<std::string, std::string>* map;
-  std::map<std::string, std::string>::const_iterator it;
+  const webrtc::CodecParameterMap* map;
+  webrtc::CodecParameterMap::const_iterator it;
   bool started;
 };
 
@@ -92,12 +94,12 @@ WEBRTC_EXPORT void std_map_string_string_set(struct std_map_string_string* self,
                                              size_t key_len,
                                              const char* value,
                                              size_t value_len) {
-  auto map = reinterpret_cast<std::map<std::string, std::string>*>(self);
+  auto map = reinterpret_cast<webrtc::CodecParameterMap*>(self);
   (*map)[std::string(key, key_len)] = std::string(value, value_len);
 }
 WEBRTC_EXPORT int std_map_string_string_size(
     const struct std_map_string_string* self) {
-  auto map = reinterpret_cast<const std::map<std::string, std::string>*>(self);
+  auto map = reinterpret_cast<const webrtc::CodecParameterMap*>(self);
   return static_cast<int>(map->size());
 }
 WEBRTC_EXPORT struct std_map_string_string_iter* std_map_string_string_iter_new(
@@ -105,7 +107,7 @@ WEBRTC_EXPORT struct std_map_string_string_iter* std_map_string_string_iter_new(
   if (map == nullptr) {
     return nullptr;
   }
-  auto m = reinterpret_cast<const std::map<std::string, std::string>*>(map);
+  auto m = reinterpret_cast<const webrtc::CodecParameterMap*>(map);
   auto iter = new std_map_string_string_iter{m, {}, false};
   return reinterpret_cast<struct std_map_string_string_iter*>(iter);
 }
