@@ -308,6 +308,63 @@ fn ref_mut_map_write_is_visible_from_owner() {
 }
 
 #[test]
+fn codec_parameter_map_get_returns_value() {
+    // キーを指定して値が取得できること、キーが存在しない場合は None になることを確認する。
+    let mut format = SdpVideoFormat::new("VP8");
+    {
+        let mut parameters = format.parameters_mut();
+        parameters.set("profile-id", "0");
+        parameters.set("level", "3.1");
+        parameters.set("empty", "");
+
+        // 可変借用ラッパーからも値を取得できることを確認する。
+        assert_eq!(
+            parameters
+                .get("level")
+                .expect("level の取得に失敗しました")
+                .to_string()
+                .expect("level の変換に失敗しました"),
+            "3.1"
+        );
+
+        // 値を上書きした後に、新しい値を取得できることを確認する。
+        parameters.set("level", "4.0");
+        assert_eq!(
+            parameters
+                .get("level")
+                .expect("上書き後の level の取得に失敗しました")
+                .to_string()
+                .expect("上書き後の level の変換に失敗しました"),
+            "4.0"
+        );
+    }
+
+    // 読み取り専用の借用ラッパーからも値を取得できることを確認する。
+    let parameters = format.as_ref().parameters();
+    assert_eq!(
+        parameters
+            .get("profile-id")
+            .expect("profile-id の取得に失敗しました")
+            .to_string()
+            .expect("profile-id の変換に失敗しました"),
+        "0"
+    );
+
+    // 存在しないキーは None を返すことを確認する。
+    assert!(parameters.get("missing").is_none());
+
+    // 空文字列も存在するキーの値として取得できることを確認する。
+    assert_eq!(
+        parameters
+            .get("empty")
+            .expect("empty の取得に失敗しました")
+            .to_string()
+            .expect("empty の変換に失敗しました"),
+        ""
+    );
+}
+
+#[test]
 fn ref_mut_vector_write_is_visible_from_owner() {
     // vector を返す可変アクセサでも、書き換えが所有型に反映されることを確認する。
     let mut vector = RtpCodecCapabilityVector::new(0);
@@ -589,6 +646,30 @@ fn sdp_video_format_with_parameters() {
 fn sdp_video_format_new_has_empty_scalability_modes() {
     let fmt = SdpVideoFormat::new("VP8");
     assert!(fmt.scalability_modes().is_empty());
+}
+
+#[test]
+fn sdp_audio_format_copies_codec_parameters() {
+    let mut source = SdpAudioFormat::new("opus", 48_000, 2);
+    source.parameters_mut().set("stereo", "1");
+
+    // パラメータ付きの生成でマップがコピーされ、コピー元の書き換えが伝わらないことを確認する。
+    let created =
+        SdpAudioFormat::new_with_parameters("opus", 48_000, 2, &source.as_ref().parameters());
+    source.parameters_mut().set("stereo", "0");
+    assert_eq!(
+        created.as_ref().parameters().iter().collect::<Vec<_>>(),
+        vec![(String::from("stereo"), String::from("1"))]
+    );
+
+    // 既存のフォーマットへの設定では、元のマップをコピー元で置き換える。
+    let mut updated = SdpAudioFormat::new("opus", 48_000, 2);
+    updated.parameters_mut().set("useinbandfec", "1");
+    updated.set_parameters(&source.as_ref().parameters());
+    assert_eq!(
+        updated.as_ref().parameters().iter().collect::<Vec<_>>(),
+        vec![(String::from("stereo"), String::from("0"))]
+    );
 }
 
 #[test]
@@ -1679,11 +1760,16 @@ fn logging_long_message_is_not_truncated() {
         // 4096 は旧実装の固定バッファサイズ、70000 は 65536 バイトを超える
         // 長文メッセージの代表。16 は既存の短いメッセージ相当。
         let output = std::process::Command::new(&exe)
-            .arg("logging_message_helper")
+            .args(["--exact", "tests::logging_message_helper"])
             .env("WEBRTC_LOG_MESSAGE_LEN", len.to_string())
             .stderr(std::process::Stdio::piped())
             .output()
             .expect("サブプロセスの実行に失敗しました");
+        assert!(
+            output.status.success(),
+            "ログ出力のサブプロセスが失敗しました: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
         let stderr = String::from_utf8(output.stderr)
             .expect("サブプロセスの stderr が UTF-8 ではありません");
         // stderr にはヘッダー（時刻・スレッド ID など）が付く可能性があるため、
@@ -1709,17 +1795,22 @@ fn logging_long_message_is_not_truncated() {
 
 #[test]
 fn logging_message_helper() {
-    // 検証用ヘルパー。ログ (webrtc::LogMessage) は stderr へ直接書き込まれるため、
-    // logging_long_message_is_not_truncated からサブプロセスとして実行される。
-    let config = log::LoggingConfig::new();
-    log::initialize_logging(config);
-    // 環境変数でメッセージ長を指定する（指定なしの場合は短いメッセージ）。
-    let len = std::env::var("WEBRTC_LOG_MESSAGE_LEN")
-        .map(|v| {
-            v.parse::<usize>()
-                .expect("WEBRTC_LOG_MESSAGE_LEN は数値で指定してください")
-        })
-        .unwrap_or(16);
+    // 通常のテスト実行では、プロセス全体のログ設定を変更しない。
+    let Ok(len) = std::env::var("WEBRTC_LOG_MESSAGE_LEN") else {
+        return;
+    };
+    let len = len
+        .parse::<usize>()
+        .expect("WEBRTC_LOG_MESSAGE_LEN は数値で指定してください");
+
+    // libwebrtc のリリースビルドではデバッグ出力が既定で無効なので、明示的に有効にする。
+    let mut config = log::LoggingConfig::new();
+    config.set_debug_severity(log::Severity::Info);
+    config.set_log_to_stderr(true);
+    assert!(
+        log::initialize_logging(config),
+        "ログの初期化に失敗しました"
+    );
     let message = "A".repeat(len);
     log::print(log::Severity::Info, "webrtc-c", 0, &message);
 }

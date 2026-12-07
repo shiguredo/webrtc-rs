@@ -4,6 +4,7 @@
 
 #include "../../common.h"
 #include "../../std.h"
+#include "../rtp_parameters.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -59,7 +60,7 @@ WEBRTC_EXPORT struct webrtc_SdpVideoFormat_unique*
 webrtc_SdpVideoFormat_new_with_parameters(
     const char* name,
     size_t name_len,
-    const struct std_map_string_string* parameters,
+    const struct webrtc_CodecParameterMap* parameters,
     const int* scalability_modes,
     size_t scalability_modes_len);
 WEBRTC_EXPORT struct webrtc_SdpVideoFormat_unique* webrtc_SdpVideoFormat_copy(
@@ -68,9 +69,9 @@ WEBRTC_EXPORT struct std_string* webrtc_SdpVideoFormat_get_name(
     struct webrtc_SdpVideoFormat* self);
 WEBRTC_EXPORT const struct std_string* webrtc_SdpVideoFormat_get_name_const(
     const struct webrtc_SdpVideoFormat* self);
-WEBRTC_EXPORT struct std_map_string_string*
+WEBRTC_EXPORT struct webrtc_CodecParameterMap*
 webrtc_SdpVideoFormat_get_parameters(struct webrtc_SdpVideoFormat* self);
-WEBRTC_EXPORT const struct std_map_string_string*
+WEBRTC_EXPORT const struct webrtc_CodecParameterMap*
 webrtc_SdpVideoFormat_get_parameters_const(
     const struct webrtc_SdpVideoFormat* self);
 WEBRTC_EXPORT size_t webrtc_SdpVideoFormat_get_scalability_modes_size(

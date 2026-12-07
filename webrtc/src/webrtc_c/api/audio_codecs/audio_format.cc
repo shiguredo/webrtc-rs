@@ -2,13 +2,13 @@
 
 #include <cassert>
 #include <cstddef>
-#include <map>
 #include <memory>
 #include <string>
 #include <utility>
 
 // WebRTC
 #include <api/audio_codecs/audio_format.h>
+#include <api/rtp_parameters.h>
 
 #include "../../common.h"
 #include "../../common.impl.h"
@@ -41,13 +41,13 @@ webrtc_SdpAudioFormat_new_with_parameters(
     size_t name_len,
     int clockrate_hz,
     size_t num_channels,
-    const struct std_map_string_string* parameters) {
+    const struct webrtc_CodecParameterMap* parameters) {
   assert(name != nullptr);
   std::string n(name, name_len);
   webrtc::CodecParameterMap params;
   if (parameters != nullptr) {
     auto parameter_map =
-        reinterpret_cast<const std::map<std::string, std::string>*>(parameters);
+        reinterpret_cast<const webrtc::CodecParameterMap*>(parameters);
     params = *parameter_map;
   }
   auto fmt = std::make_unique<webrtc::SdpAudioFormat>(
@@ -112,26 +112,26 @@ WEBRTC_EXPORT void webrtc_SdpAudioFormat_set_num_channels(
   fmt->num_channels = value;
 }
 
-WEBRTC_EXPORT struct std_map_string_string*
+WEBRTC_EXPORT struct webrtc_CodecParameterMap*
 webrtc_SdpAudioFormat_get_parameters(struct webrtc_SdpAudioFormat* self) {
   auto fmt = reinterpret_cast<webrtc::SdpAudioFormat*>(self);
-  return reinterpret_cast<struct std_map_string_string*>(&fmt->parameters);
+  return reinterpret_cast<struct webrtc_CodecParameterMap*>(&fmt->parameters);
 }
 
-WEBRTC_EXPORT const struct std_map_string_string*
+WEBRTC_EXPORT const struct webrtc_CodecParameterMap*
 webrtc_SdpAudioFormat_get_parameters_const(
     const struct webrtc_SdpAudioFormat* self) {
   auto fmt = reinterpret_cast<const webrtc::SdpAudioFormat*>(self);
-  return reinterpret_cast<const struct std_map_string_string*>(
+  return reinterpret_cast<const struct webrtc_CodecParameterMap*>(
       &fmt->parameters);
 }
 
 WEBRTC_EXPORT void webrtc_SdpAudioFormat_set_parameters(
     struct webrtc_SdpAudioFormat* self,
-    const struct std_map_string_string* parameters) {
+    const struct webrtc_CodecParameterMap* parameters) {
   auto fmt = reinterpret_cast<webrtc::SdpAudioFormat*>(self);
   auto cpp_params =
-      reinterpret_cast<const std::map<std::string, std::string>*>(parameters);
+      reinterpret_cast<const webrtc::CodecParameterMap*>(parameters);
   fmt->parameters = *cpp_params;
 }
 

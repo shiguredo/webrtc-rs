@@ -46,6 +46,7 @@ WEBRTC_EXPORT void webrtc_uint32_vector_push_back_value(
 // std::map<std::string, std::string>
 // -------------------------
 
+// std::map<std::string, std::string> の借用ハンドル。所有権を持たない。
 struct std_map_string_string;
 WEBRTC_EXPORT void std_map_string_string_set(struct std_map_string_string* self,
                                              const char* key,
@@ -56,7 +57,7 @@ WEBRTC_EXPORT int std_map_string_string_size(
     const struct std_map_string_string* self);
 
 struct std_map_string_string_iter;
-// イテレータは map を書き換えないため、const の map からも生成できる。
+// イテレータが生存している間は、借用元のマップを変更・破棄してはならない。
 WEBRTC_EXPORT struct std_map_string_string_iter* std_map_string_string_iter_new(
     const struct std_map_string_string* map);
 WEBRTC_EXPORT void std_map_string_string_iter_delete(

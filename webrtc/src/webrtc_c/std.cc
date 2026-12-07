@@ -1,5 +1,6 @@
 #include "std.h"
 
+#include <assert.h>
 #include <stddef.h>
 #include <cstdint>
 #include <map>
@@ -102,9 +103,6 @@ WEBRTC_EXPORT int std_map_string_string_size(
 }
 WEBRTC_EXPORT struct std_map_string_string_iter* std_map_string_string_iter_new(
     const struct std_map_string_string* map) {
-  if (map == nullptr) {
-    return nullptr;
-  }
   auto m = reinterpret_cast<const std::map<std::string, std::string>*>(map);
   auto iter = new std_map_string_string_iter{m, {}, false};
   return reinterpret_cast<struct std_map_string_string_iter*>(iter);
@@ -120,9 +118,10 @@ WEBRTC_EXPORT int std_map_string_string_iter_next(
     struct std_string_unique** key,
     struct std_string_unique** value) {
   auto impl = reinterpret_cast<struct std_map_string_string_iter*>(iter);
-  if (impl == nullptr || impl->map == nullptr) {
-    return 0;
-  }
+  assert(impl != nullptr);
+  assert(impl->map != nullptr);
+  assert(key != nullptr);
+  assert(value != nullptr);
   if (!impl->started) {
     impl->it = impl->map->begin();
     impl->started = true;
@@ -132,14 +131,10 @@ WEBRTC_EXPORT int std_map_string_string_iter_next(
   if (impl->it == impl->map->end()) {
     return 0;
   }
-  if (key != nullptr) {
-    auto k = std::make_unique<std::string>(impl->it->first);
-    *key = reinterpret_cast<struct std_string_unique*>(k.release());
-  }
-  if (value != nullptr) {
-    auto v = std::make_unique<std::string>(impl->it->second);
-    *value = reinterpret_cast<struct std_string_unique*>(v.release());
-  }
+  auto k = std::make_unique<std::string>(impl->it->first);
+  *key = reinterpret_cast<struct std_string_unique*>(k.release());
+  auto v = std::make_unique<std::string>(impl->it->second);
+  *value = reinterpret_cast<struct std_string_unique*>(v.release());
   return 1;
 }
 }

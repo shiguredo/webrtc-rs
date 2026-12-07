@@ -367,7 +367,7 @@ impl<'a> StringVectorRefMut<'a> {
     }
 }
 
-/// std::map<std::string, std::string> の借用ラッパー。
+/// std::map<std::string, std::string> の読み取り専用の借用ラッパー。
 #[derive(Clone, Copy)]
 pub struct MapStringStringRef<'a> {
     raw: ConstNonNull<ffi::std_map_string_string>,
@@ -386,6 +386,7 @@ impl<'a> MapStringStringRef<'a> {
     }
 
     /// FFI に渡す生ポインタ。
+    #[expect(dead_code)]
     pub(crate) fn as_ptr(&self) -> *const ffi::std_map_string_string {
         self.raw.as_ptr()
     }
@@ -423,6 +424,7 @@ unsafe impl<'a> Send for MapStringStringRefMut<'a> {}
 
 impl<'a> MapStringStringRefMut<'a> {
     /// C 側のポインタから生成する。
+    #[expect(dead_code)]
     pub(crate) fn from_raw(raw: NonNull<ffi::std_map_string_string>) -> Self {
         Self {
             raw,

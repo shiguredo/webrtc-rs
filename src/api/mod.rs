@@ -1,5 +1,6 @@
 mod audio;
 mod audio_device_module;
+mod codec_parameter_map;
 mod data_channel;
 mod dtls_transport;
 mod environment;
@@ -20,6 +21,7 @@ mod video_encoder;
 
 pub use audio::*;
 pub use audio_device_module::*;
+pub use codec_parameter_map::*;
 pub use data_channel::*;
 pub use dtls_transport::*;
 pub use environment::*;

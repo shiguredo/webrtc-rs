@@ -11,6 +11,48 @@ extern "C" {
 #endif
 
 // -------------------------
+// webrtc::CodecParameterMap
+// -------------------------
+
+// コーデックパラメータの借用ハンドル。所有権を持たない。
+struct webrtc_CodecParameterMap;
+WEBRTC_EXPORT void webrtc_CodecParameterMap_set(
+    struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len,
+    const char* value,
+    size_t value_len);
+WEBRTC_EXPORT int webrtc_CodecParameterMap_size(
+    const struct webrtc_CodecParameterMap* self);
+// キーが存在する場合は 1、存在しない場合は 0 を返す。
+WEBRTC_EXPORT int webrtc_CodecParameterMap_contains(
+    const struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len);
+// キーに対応する値への参照を返す。存在しないキーを渡してはならない。
+// 返した参照は、借用元のマップに要素を追加・削除するまで有効。
+WEBRTC_EXPORT struct std_string* webrtc_CodecParameterMap_at(
+    struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len);
+WEBRTC_EXPORT const struct std_string* webrtc_CodecParameterMap_at_const(
+    const struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len);
+
+struct webrtc_CodecParameterMap_iter;
+// イテレータが生存している間は、借用元のマップを変更・破棄してはならない。
+WEBRTC_EXPORT struct webrtc_CodecParameterMap_iter*
+webrtc_CodecParameterMap_iter_new(const struct webrtc_CodecParameterMap* map);
+WEBRTC_EXPORT void webrtc_CodecParameterMap_iter_delete(
+    struct webrtc_CodecParameterMap_iter* iter);
+// イテレータを一つ進めて、キーと値を新しく確保して返す。
+WEBRTC_EXPORT int webrtc_CodecParameterMap_iter_next(
+    struct webrtc_CodecParameterMap_iter* iter,
+    struct std_string_unique** key,
+    struct std_string_unique** value);
+
+// -------------------------
 // webrtc::RtpCodec
 // -------------------------
 
@@ -41,9 +83,9 @@ WEBRTC_EXPORT void webrtc_RtpCodec_set_num_channels(
     struct webrtc_RtpCodec* self,
     int has,
     const int* value);
-WEBRTC_EXPORT struct std_map_string_string* webrtc_RtpCodec_get_parameters(
+WEBRTC_EXPORT struct webrtc_CodecParameterMap* webrtc_RtpCodec_get_parameters(
     struct webrtc_RtpCodec* self);
-WEBRTC_EXPORT const struct std_map_string_string*
+WEBRTC_EXPORT const struct webrtc_CodecParameterMap*
 webrtc_RtpCodec_get_parameters_const(const struct webrtc_RtpCodec* self);
 
 // -------------------------
