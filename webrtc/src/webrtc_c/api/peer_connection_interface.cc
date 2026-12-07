@@ -1208,8 +1208,9 @@ CreateModularPeerConnectionFactoryWithContext(
       return result_type(nullptr, nullptr);
     }
     auto context = factory->GetContext();
+    // AEC ダンプの開始と停止はプロキシ経由で network thread に委譲される。
     auto proxy = webrtc::PeerConnectionFactoryProxy::Create(
-        factory->signaling_thread(), factory->worker_thread(), factory);
+        factory->signaling_thread(), factory->network_thread(), factory);
     return result_type(proxy, context);
   });
 }
