@@ -38,7 +38,7 @@ webrtc/
         ├── objc.mm                  Objective-C 連携
         ├── common.h                 マクロ集 (DECLARE_*, EXPORT)
         ├── common.impl.h            マクロ実装
-        ├── std.{h,cc,impl.h}        std::string / std::vector / webrtc::CodecParameterMap の C ラッパー
+        ├── std.{h,cc,impl.h}        std::string / std::vector の C ラッパー、CodecParameterMap の C 宣言
         └── libyuv.{h,cc}            libyuv の C ラッパー
 ```
 

@@ -6,9 +6,6 @@
 #include <string>
 #include <vector>  // IWYU pragma: keep
 
-// WebRTC
-#include <api/rtp_parameters.h>
-
 #include "common.h"
 #include "common.impl.h"
 
@@ -75,73 +72,5 @@ WEBRTC_EXPORT void webrtc_uint32_vector_push_back_value(
     uint32_t value) {
   auto vec = reinterpret_cast<std::vector<uint32_t>*>(self);
   vec->push_back(value);
-}
-}
-
-// -------------------------
-// webrtc::CodecParameterMap
-// -------------------------
-
-extern "C" {
-struct std_map_string_string_iter {
-  const webrtc::CodecParameterMap* map;
-  webrtc::CodecParameterMap::const_iterator it;
-  bool started;
-};
-
-WEBRTC_EXPORT void std_map_string_string_set(struct std_map_string_string* self,
-                                             const char* key,
-                                             size_t key_len,
-                                             const char* value,
-                                             size_t value_len) {
-  auto map = reinterpret_cast<webrtc::CodecParameterMap*>(self);
-  (*map)[std::string(key, key_len)] = std::string(value, value_len);
-}
-WEBRTC_EXPORT int std_map_string_string_size(
-    const struct std_map_string_string* self) {
-  auto map = reinterpret_cast<const webrtc::CodecParameterMap*>(self);
-  return static_cast<int>(map->size());
-}
-WEBRTC_EXPORT struct std_map_string_string_iter* std_map_string_string_iter_new(
-    const struct std_map_string_string* map) {
-  if (map == nullptr) {
-    return nullptr;
-  }
-  auto m = reinterpret_cast<const webrtc::CodecParameterMap*>(map);
-  auto iter = new std_map_string_string_iter{m, {}, false};
-  return reinterpret_cast<struct std_map_string_string_iter*>(iter);
-}
-WEBRTC_EXPORT void std_map_string_string_iter_delete(
-    struct std_map_string_string_iter* iter) {
-  auto impl = reinterpret_cast<struct std_map_string_string_iter*>(iter);
-  delete impl;
-}
-// イテレータを一つ進めて、キーと値を新しく確保して返す。
-WEBRTC_EXPORT int std_map_string_string_iter_next(
-    struct std_map_string_string_iter* iter,
-    struct std_string_unique** key,
-    struct std_string_unique** value) {
-  auto impl = reinterpret_cast<struct std_map_string_string_iter*>(iter);
-  if (impl == nullptr || impl->map == nullptr) {
-    return 0;
-  }
-  if (!impl->started) {
-    impl->it = impl->map->begin();
-    impl->started = true;
-  } else if (impl->it != impl->map->end()) {
-    ++impl->it;
-  }
-  if (impl->it == impl->map->end()) {
-    return 0;
-  }
-  if (key != nullptr) {
-    auto k = std::make_unique<std::string>(impl->it->first);
-    *key = reinterpret_cast<struct std_string_unique*>(k.release());
-  }
-  if (value != nullptr) {
-    auto v = std::make_unique<std::string>(impl->it->second);
-    *value = reinterpret_cast<struct std_string_unique*>(v.release());
-  }
-  return 1;
 }
 }
