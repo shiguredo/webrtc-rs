@@ -11,13 +11,16 @@
 
 ## develop
 
+- [CHANGE] コーデックパラメータの借用ラッパーを `CodecParameterMapRef` / `CodecParameterMapRefMut` に変更する
+  - `SdpAudioFormat` / `SdpVideoFormat` / `RtpCodec` / `RtpCodecCapability` の `parameters` / `parameters_mut` の戻り値と、`SdpAudioFormat::new_with_parameters` / `SdpAudioFormat::set_parameters` の引数の型を `MapStringStringRef` / `MapStringStringRefMut` から変更する
+  - `webrtc::CodecParameterMap` 用のラッパーを新設し、`std::map<std::string, std::string>` 用の `MapStringStringRef` / `MapStringStringRefMut` はそのまま残す
+  - @voluntas
 - [ADD] `PeerConnectionRtcConfiguration` に受信音声の jitter buffer 設定の取得・設定口を追加する
   - `audio_jitter_buffer_max_packets` / `audio_jitter_buffer_fast_accelerate` / `audio_jitter_buffer_min_delay_ms` の getter / setter を追加する
   - 受信側の NetEq にだけ影響し、PeerConnection の生成時に固定される。生成後に `set_configuration` を呼ぶ場合は生成時と同じ jitter buffer 値で `PeerConnectionRtcConfiguration` を作る
   - webrtc_c に `webrtc_PeerConnectionInterface_RTCConfiguration_get_audio_jitter_buffer_*` / `webrtc_PeerConnectionInterface_RTCConfiguration_set_audio_jitter_buffer_*` を追加する
   - @melpon
 - [UPDATE] libwebrtc m159 (m159.8154.0.0) に上げる
-  - SDP フォーマットと RTP コーデックのパラメータを `webrtc::CodecParameterMap` として扱う
   - libwebrtc のリリースビルドではログのデバッグ出力が既定で無効になる。出力する場合は `LoggingConfig::set_debug_severity` でしきい値を指定する
   - @voluntas
 

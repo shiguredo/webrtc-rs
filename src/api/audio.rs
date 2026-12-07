@@ -11,7 +11,7 @@ use crate::helper::ref_count::{
 };
 use crate::rtc_base::{Buffer, BufferRefMut, BufferS16RefMut};
 use crate::{
-    CxxString, CxxStringRef, EnvironmentRef, Error, MapStringStringRef, MapStringStringRefMut,
+    CodecParameterMapRef, CodecParameterMapRefMut, CxxString, CxxStringRef, EnvironmentRef, Error,
     MediaStreamTrack, RawBufferWriter, Result, ScopedRef, ffi,
 };
 use std::marker::PhantomData;
@@ -589,7 +589,7 @@ impl SdpAudioFormat {
         name: &str,
         clockrate_hz: i32,
         num_channels: usize,
-        parameters: &MapStringStringRef<'_>,
+        parameters: &CodecParameterMapRef<'_>,
     ) -> Self {
         let raw = unsafe {
             ffi::webrtc_SdpAudioFormat_new_with_parameters(
@@ -639,16 +639,16 @@ impl SdpAudioFormat {
     }
 
     /// コーデックパラメータへの可変参照を返す。
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let ptr = unsafe { ffi::webrtc_SdpAudioFormat_get_parameters(self.raw().as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(
+        CodecParameterMapRefMut::from_raw(expect_non_null(
             ptr,
             "webrtc_SdpAudioFormat_get_parameters",
         ))
     }
 
     /// コーデックパラメータを設定する。
-    pub fn set_parameters(&mut self, parameters: &MapStringStringRef<'_>) {
+    pub fn set_parameters(&mut self, parameters: &CodecParameterMapRef<'_>) {
         unsafe {
             ffi::webrtc_SdpAudioFormat_set_parameters(self.raw().as_ptr(), parameters.as_ptr())
         }
@@ -733,9 +733,9 @@ impl<'a> SdpAudioFormatRef<'a> {
     }
 
     /// コーデックパラメータへの参照を返す。
-    pub fn parameters(&self) -> MapStringStringRef<'a> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'a> {
         let ptr = unsafe { ffi::webrtc_SdpAudioFormat_get_parameters_const(self.raw.as_ptr()) };
-        MapStringStringRef::from_raw(expect_non_null_const(
+        CodecParameterMapRef::from_raw(expect_non_null_const(
             ptr,
             "webrtc_SdpAudioFormat_get_parameters_const",
         ))
@@ -777,9 +777,9 @@ impl<'a> SdpAudioFormatRefMut<'a> {
     }
 
     /// コーデックパラメータへの可変参照を返す。
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let ptr = unsafe { ffi::webrtc_SdpAudioFormat_get_parameters(self.raw.as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(
+        CodecParameterMapRefMut::from_raw(expect_non_null(
             ptr,
             "webrtc_SdpAudioFormat_get_parameters",
         ))
@@ -800,7 +800,7 @@ impl<'a> SdpAudioFormatRefMut<'a> {
         self.cref.num_channels()
     }
 
-    pub fn parameters(&self) -> MapStringStringRef<'_> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'_> {
         self.cref.parameters()
     }
 

@@ -308,6 +308,63 @@ fn ref_mut_map_write_is_visible_from_owner() {
 }
 
 #[test]
+fn codec_parameter_map_get_returns_value() {
+    // キーを指定して値が取得できること、キーが存在しない場合は None になることを確認する。
+    let mut format = SdpVideoFormat::new("VP8");
+    {
+        let mut parameters = format.parameters_mut();
+        parameters.set("profile-id", "0");
+        parameters.set("level", "3.1");
+        parameters.set("empty", "");
+
+        // 可変借用ラッパーからも値を取得できることを確認する。
+        assert_eq!(
+            parameters
+                .get("level")
+                .expect("level の取得に失敗しました")
+                .to_string()
+                .expect("level の変換に失敗しました"),
+            "3.1"
+        );
+
+        // 値を上書きした後に、新しい値を取得できることを確認する。
+        parameters.set("level", "4.0");
+        assert_eq!(
+            parameters
+                .get("level")
+                .expect("上書き後の level の取得に失敗しました")
+                .to_string()
+                .expect("上書き後の level の変換に失敗しました"),
+            "4.0"
+        );
+    }
+
+    // 読み取り専用の借用ラッパーからも値を取得できることを確認する。
+    let parameters = format.as_ref().parameters();
+    assert_eq!(
+        parameters
+            .get("profile-id")
+            .expect("profile-id の取得に失敗しました")
+            .to_string()
+            .expect("profile-id の変換に失敗しました"),
+        "0"
+    );
+
+    // 存在しないキーは None を返すことを確認する。
+    assert!(parameters.get("missing").is_none());
+
+    // 空文字列も存在するキーの値として取得できることを確認する。
+    assert_eq!(
+        parameters
+            .get("empty")
+            .expect("empty の取得に失敗しました")
+            .to_string()
+            .expect("empty の変換に失敗しました"),
+        ""
+    );
+}
+
+#[test]
 fn ref_mut_vector_write_is_visible_from_owner() {
     // vector を返す可変アクセサでも、書き換えが所有型に反映されることを確認する。
     let mut vector = RtpCodecCapabilityVector::new(0);

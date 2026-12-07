@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // WebRTC
@@ -24,48 +25,71 @@
 // -------------------------
 
 extern "C" {
-struct std_map_string_string_iter {
+struct webrtc_CodecParameterMap_iter {
   const webrtc::CodecParameterMap* map;
   webrtc::CodecParameterMap::const_iterator it;
   bool started;
 };
 
-WEBRTC_EXPORT void std_map_string_string_set(struct std_map_string_string* self,
-                                             const char* key,
-                                             size_t key_len,
-                                             const char* value,
-                                             size_t value_len) {
+WEBRTC_EXPORT void webrtc_CodecParameterMap_set(
+    struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len,
+    const char* value,
+    size_t value_len) {
   auto map = reinterpret_cast<webrtc::CodecParameterMap*>(self);
   (*map)[std::string(key, key_len)] = std::string(value, value_len);
 }
-WEBRTC_EXPORT int std_map_string_string_size(
-    const struct std_map_string_string* self) {
+WEBRTC_EXPORT int webrtc_CodecParameterMap_size(
+    const struct webrtc_CodecParameterMap* self) {
   auto map = reinterpret_cast<const webrtc::CodecParameterMap*>(self);
   return static_cast<int>(map->size());
 }
-WEBRTC_EXPORT struct std_map_string_string_iter* std_map_string_string_iter_new(
-    const struct std_map_string_string* map) {
-  if (map == nullptr) {
-    return nullptr;
-  }
-  auto m = reinterpret_cast<const webrtc::CodecParameterMap*>(map);
-  auto iter = new std_map_string_string_iter{m, {}, false};
-  return reinterpret_cast<struct std_map_string_string_iter*>(iter);
+WEBRTC_EXPORT int webrtc_CodecParameterMap_contains(
+    const struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len) {
+  auto map = reinterpret_cast<const webrtc::CodecParameterMap*>(self);
+  return map->contains(std::string_view(key, key_len)) ? 1 : 0;
 }
-WEBRTC_EXPORT void std_map_string_string_iter_delete(
-    struct std_map_string_string_iter* iter) {
-  auto impl = reinterpret_cast<struct std_map_string_string_iter*>(iter);
+// 存在しないキーを渡すと C++ 側の RTC_CHECK で停止する。
+WEBRTC_EXPORT struct std_string* webrtc_CodecParameterMap_at(
+    struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len) {
+  auto map = reinterpret_cast<webrtc::CodecParameterMap*>(self);
+  return reinterpret_cast<struct std_string*>(
+      &map->at(std::string_view(key, key_len)));
+}
+WEBRTC_EXPORT const struct std_string* webrtc_CodecParameterMap_at_const(
+    const struct webrtc_CodecParameterMap* self,
+    const char* key,
+    size_t key_len) {
+  auto map = reinterpret_cast<const webrtc::CodecParameterMap*>(self);
+  return reinterpret_cast<const struct std_string*>(
+      &map->at(std::string_view(key, key_len)));
+}
+WEBRTC_EXPORT struct webrtc_CodecParameterMap_iter*
+webrtc_CodecParameterMap_iter_new(const struct webrtc_CodecParameterMap* map) {
+  auto m = reinterpret_cast<const webrtc::CodecParameterMap*>(map);
+  auto iter = new webrtc_CodecParameterMap_iter{m, {}, false};
+  return reinterpret_cast<struct webrtc_CodecParameterMap_iter*>(iter);
+}
+WEBRTC_EXPORT void webrtc_CodecParameterMap_iter_delete(
+    struct webrtc_CodecParameterMap_iter* iter) {
+  auto impl = reinterpret_cast<struct webrtc_CodecParameterMap_iter*>(iter);
   delete impl;
 }
 // イテレータを一つ進めて、キーと値を新しく確保して返す。
-WEBRTC_EXPORT int std_map_string_string_iter_next(
-    struct std_map_string_string_iter* iter,
+WEBRTC_EXPORT int webrtc_CodecParameterMap_iter_next(
+    struct webrtc_CodecParameterMap_iter* iter,
     struct std_string_unique** key,
     struct std_string_unique** value) {
-  auto impl = reinterpret_cast<struct std_map_string_string_iter*>(iter);
-  if (impl == nullptr || impl->map == nullptr) {
-    return 0;
-  }
+  auto impl = reinterpret_cast<struct webrtc_CodecParameterMap_iter*>(iter);
+  assert(impl != nullptr);
+  assert(impl->map != nullptr);
+  assert(key != nullptr);
+  assert(value != nullptr);
   if (!impl->started) {
     impl->it = impl->map->begin();
     impl->started = true;
@@ -75,14 +99,10 @@ WEBRTC_EXPORT int std_map_string_string_iter_next(
   if (impl->it == impl->map->end()) {
     return 0;
   }
-  if (key != nullptr) {
-    auto k = std::make_unique<std::string>(impl->it->first);
-    *key = reinterpret_cast<struct std_string_unique*>(k.release());
-  }
-  if (value != nullptr) {
-    auto v = std::make_unique<std::string>(impl->it->second);
-    *value = reinterpret_cast<struct std_string_unique*>(v.release());
-  }
+  auto k = std::make_unique<std::string>(impl->it->first);
+  *key = reinterpret_cast<struct std_string_unique*>(k.release());
+  auto v = std::make_unique<std::string>(impl->it->second);
+  *value = reinterpret_cast<struct std_string_unique*>(v.release());
   return 1;
 }
 }
@@ -148,16 +168,16 @@ WEBRTC_EXPORT void webrtc_RtpCodec_set_num_channels(
   auto codec = reinterpret_cast<webrtc::RtpCodec*>(self);
   webrtc_c::OptionalSet(codec->num_channels, has, value);
 }
-WEBRTC_EXPORT struct std_map_string_string* webrtc_RtpCodec_get_parameters(
+WEBRTC_EXPORT struct webrtc_CodecParameterMap* webrtc_RtpCodec_get_parameters(
     struct webrtc_RtpCodec* self) {
   auto codec = reinterpret_cast<webrtc::RtpCodec*>(self);
-  return reinterpret_cast<struct std_map_string_string*>(&codec->parameters);
+  return reinterpret_cast<struct webrtc_CodecParameterMap*>(&codec->parameters);
 }
 
-WEBRTC_EXPORT const struct std_map_string_string*
+WEBRTC_EXPORT const struct webrtc_CodecParameterMap*
 webrtc_RtpCodec_get_parameters_const(const struct webrtc_RtpCodec* self) {
   auto codec = reinterpret_cast<const webrtc::RtpCodec*>(self);
-  return reinterpret_cast<const struct std_map_string_string*>(
+  return reinterpret_cast<const struct webrtc_CodecParameterMap*>(
       &codec->parameters);
 }
 

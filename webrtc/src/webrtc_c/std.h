@@ -43,10 +43,10 @@ WEBRTC_EXPORT void webrtc_uint32_vector_push_back_value(
     uint32_t value);
 
 // -------------------------
-// webrtc::CodecParameterMap
+// std::map<std::string, std::string>
 // -------------------------
 
-// コーデックパラメータの借用ハンドル。所有権を持たない。
+// std::map<std::string, std::string> の借用ハンドル。所有権を持たない。
 struct std_map_string_string;
 WEBRTC_EXPORT void std_map_string_string_set(struct std_map_string_string* self,
                                              const char* key,

@@ -114,7 +114,7 @@ WEBRTC_EXPORT struct webrtc_SdpVideoFormat_unique*
 webrtc_SdpVideoFormat_new_with_parameters(
     const char* name,
     size_t name_len,
-    const struct std_map_string_string* parameters,
+    const struct webrtc_CodecParameterMap* parameters,
     const int* scalability_modes,
     size_t scalability_modes_len) {
   assert(name != nullptr);
@@ -163,17 +163,17 @@ WEBRTC_EXPORT const struct std_string* webrtc_SdpVideoFormat_get_name_const(
   return reinterpret_cast<const struct std_string*>(&fmt->name);
 }
 
-WEBRTC_EXPORT struct std_map_string_string*
+WEBRTC_EXPORT struct webrtc_CodecParameterMap*
 webrtc_SdpVideoFormat_get_parameters(struct webrtc_SdpVideoFormat* self) {
   auto fmt = reinterpret_cast<webrtc::SdpVideoFormat*>(self);
-  return reinterpret_cast<struct std_map_string_string*>(&fmt->parameters);
+  return reinterpret_cast<struct webrtc_CodecParameterMap*>(&fmt->parameters);
 }
 
-WEBRTC_EXPORT const struct std_map_string_string*
+WEBRTC_EXPORT const struct webrtc_CodecParameterMap*
 webrtc_SdpVideoFormat_get_parameters_const(
     const struct webrtc_SdpVideoFormat* self) {
   auto fmt = reinterpret_cast<const webrtc::SdpVideoFormat*>(self);
-  return reinterpret_cast<const struct std_map_string_string*>(
+  return reinterpret_cast<const struct webrtc_CodecParameterMap*>(
       &fmt->parameters);
 }
 
