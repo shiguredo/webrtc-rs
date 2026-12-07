@@ -20,7 +20,7 @@ include = [
 ]
 
 [package.metadata.external-dependencies.webrtc-build]
-version = "m157.8103.4.0"
+version = "m158.8127.1.0"
 base-url = "https://github.com/shiguredo-webrtc-build/webrtc-build/releases/download"
 
 [package.metadata.build-config]
