@@ -11,6 +11,10 @@
 
 ## develop
 
+## 0.160.0
+
+**リリース日**: 2026-12-08
+
 - [CHANGE] コーデックパラメータの借用ラッパーを `CodecParameterMapRef` / `CodecParameterMapRefMut` に変更する
   - `SdpAudioFormat` / `SdpVideoFormat` / `RtpCodec` / `RtpCodecCapability` の `parameters` / `parameters_mut` の戻り値と、`SdpAudioFormat::new_with_parameters` / `SdpAudioFormat::set_parameters` の引数の型を `MapStringStringRef` / `MapStringStringRefMut` から変更する
   - `webrtc::CodecParameterMap` 用のラッパーを新設し、`std::map<std::string, std::string>` 用の `MapStringStringRef` / `MapStringStringRefMut` はそのまま残す
