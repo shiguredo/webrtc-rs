@@ -370,6 +370,8 @@ assert_eq!(
   - トランシーバー初期化
 - `RtpCodec`
   - RTP コーデック情報
+- `CodecParameterMapRef` / `CodecParameterMapRefMut` / `CodecParameterMapIter`
+  - コーデックパラメータの参照型
 - `Resolution`
   - 解像度
 - `MediaType`

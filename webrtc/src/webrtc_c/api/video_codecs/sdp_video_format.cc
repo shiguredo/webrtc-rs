@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +11,7 @@
 #include <absl/container/inlined_vector.h>
 
 // WebRTC
+#include <api/rtp_parameters.h>
 #include <api/video_codecs/scalability_mode.h>
 #include <api/video_codecs/sdp_video_format.h>
 
@@ -114,15 +114,15 @@ WEBRTC_EXPORT struct webrtc_SdpVideoFormat_unique*
 webrtc_SdpVideoFormat_new_with_parameters(
     const char* name,
     size_t name_len,
-    const struct std_map_string_string* parameters,
+    const struct webrtc_CodecParameterMap* parameters,
     const int* scalability_modes,
     size_t scalability_modes_len) {
   assert(name != nullptr);
   std::string n(name, name_len);
-  std::map<std::string, std::string> params;
+  webrtc::CodecParameterMap params;
   if (parameters != nullptr) {
     auto parameter_map =
-        reinterpret_cast<const std::map<std::string, std::string>*>(parameters);
+        reinterpret_cast<const webrtc::CodecParameterMap*>(parameters);
     params = *parameter_map;
   }
 
@@ -163,17 +163,17 @@ WEBRTC_EXPORT const struct std_string* webrtc_SdpVideoFormat_get_name_const(
   return reinterpret_cast<const struct std_string*>(&fmt->name);
 }
 
-WEBRTC_EXPORT struct std_map_string_string*
+WEBRTC_EXPORT struct webrtc_CodecParameterMap*
 webrtc_SdpVideoFormat_get_parameters(struct webrtc_SdpVideoFormat* self) {
   auto fmt = reinterpret_cast<webrtc::SdpVideoFormat*>(self);
-  return reinterpret_cast<struct std_map_string_string*>(&fmt->parameters);
+  return reinterpret_cast<struct webrtc_CodecParameterMap*>(&fmt->parameters);
 }
 
-WEBRTC_EXPORT const struct std_map_string_string*
+WEBRTC_EXPORT const struct webrtc_CodecParameterMap*
 webrtc_SdpVideoFormat_get_parameters_const(
     const struct webrtc_SdpVideoFormat* self) {
   auto fmt = reinterpret_cast<const webrtc::SdpVideoFormat*>(self);
-  return reinterpret_cast<const struct std_map_string_string*>(
+  return reinterpret_cast<const struct webrtc_CodecParameterMap*>(
       &fmt->parameters);
 }
 

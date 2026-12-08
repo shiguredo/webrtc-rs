@@ -10,8 +10,8 @@ use crate::helper::ref_count::{
     RtpTransceiverHandle, VideoTrackHandle,
 };
 use crate::{
-    AudioTrack, CxxString, CxxStringRef, FrameTransformer, MapStringStringRef,
-    MapStringStringRefMut, MediaType, Result, RtcError, ScopedRef, StringVector, StringVectorRef,
+    AudioTrack, CodecParameterMapRef, CodecParameterMapRefMut, CxxString, CxxStringRef,
+    FrameTransformer, MediaType, Result, RtcError, ScopedRef, StringVector, StringVectorRef,
     StringVectorRefMut, VideoTrack, ffi,
 };
 use std::marker::PhantomData;
@@ -115,14 +115,14 @@ impl RtpCodec {
     }
 
     /// コーデックパラメータへの参照を返す。
-    pub fn parameters(&self) -> MapStringStringRef<'_> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'_> {
         self.as_ref().parameters()
     }
 
     /// コーデックパラメータへの可変参照を返す。
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let raw = unsafe { ffi::webrtc_RtpCodec_get_parameters(self.raw.as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(raw, "webrtc_RtpCodec_get_parameters"))
+        CodecParameterMapRefMut::from_raw(expect_non_null(raw, "webrtc_RtpCodec_get_parameters"))
     }
 
     pub fn as_ptr(&self) -> *mut ffi::webrtc_RtpCodec {
@@ -178,9 +178,9 @@ impl<'a> RtpCodecRef<'a> {
     }
 
     /// コーデックパラメータへの参照を返す。
-    pub fn parameters(&self) -> MapStringStringRef<'a> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'a> {
         let ptr = unsafe { ffi::webrtc_RtpCodec_get_parameters_const(self.raw.as_ptr()) };
-        MapStringStringRef::from_raw(expect_non_null_const(
+        CodecParameterMapRef::from_raw(expect_non_null_const(
             ptr,
             "webrtc_RtpCodec_get_parameters_const",
         ))
@@ -236,9 +236,9 @@ impl<'a> RtpCodecRefMut<'a> {
     }
 
     /// コーデックパラメータへの可変参照を返す。
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let raw = unsafe { ffi::webrtc_RtpCodec_get_parameters(self.raw.as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(raw, "webrtc_RtpCodec_get_parameters"))
+        CodecParameterMapRefMut::from_raw(expect_non_null(raw, "webrtc_RtpCodec_get_parameters"))
     }
     pub fn as_ref(&self) -> RtpCodecRef<'_> {
         self.cref
@@ -256,7 +256,7 @@ impl<'a> RtpCodecRefMut<'a> {
         self.cref.num_channels()
     }
 
-    pub fn parameters(&self) -> MapStringStringRef<'_> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'_> {
         self.cref.parameters()
     }
 }
@@ -316,12 +316,12 @@ impl RtpCodecCapability {
         self.as_mut().set_num_channels(value);
     }
 
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let raw =
             unsafe { ffi::webrtc_RtpCodecCapability_cast_to_webrtc_RtpCodec(self.raw.as_ptr()) };
         let raw = expect_non_null(raw, "webrtc_RtpCodecCapability_cast_to_webrtc_RtpCodec");
         let ptr = unsafe { ffi::webrtc_RtpCodec_get_parameters(raw.as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(ptr, "webrtc_RtpCodec_get_parameters"))
+        CodecParameterMapRefMut::from_raw(expect_non_null(ptr, "webrtc_RtpCodec_get_parameters"))
     }
 
     pub fn as_ptr(&self) -> *mut ffi::webrtc_RtpCodecCapability {
@@ -381,7 +381,7 @@ impl<'a> RtpCodecCapabilityRef<'a> {
     }
 
     /// コーデックパラメータへの参照を返す。
-    pub fn parameters(&self) -> MapStringStringRef<'a> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'a> {
         self.cast_to_codec().parameters()
     }
 
@@ -437,12 +437,12 @@ impl<'a> RtpCodecCapabilityRefMut<'a> {
     }
 
     /// コーデックパラメータへの可変参照を返す。
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let raw =
             unsafe { ffi::webrtc_RtpCodecCapability_cast_to_webrtc_RtpCodec(self.raw.as_ptr()) };
         let raw = expect_non_null(raw, "webrtc_RtpCodecCapability_cast_to_webrtc_RtpCodec");
         let ptr = unsafe { ffi::webrtc_RtpCodec_get_parameters(raw.as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(ptr, "webrtc_RtpCodec_get_parameters"))
+        CodecParameterMapRefMut::from_raw(expect_non_null(ptr, "webrtc_RtpCodec_get_parameters"))
     }
     pub fn as_ref(&self) -> RtpCodecCapabilityRef<'_> {
         self.cref
@@ -464,7 +464,7 @@ impl<'a> RtpCodecCapabilityRefMut<'a> {
         self.cref.num_channels()
     }
 
-    pub fn parameters(&self) -> MapStringStringRef<'_> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'_> {
         self.cref.parameters()
     }
 }

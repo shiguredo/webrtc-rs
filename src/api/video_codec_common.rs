@@ -8,8 +8,8 @@ use crate::helper::ref_count::{
     EncodedImageBufferHandle, I420BufferHandle, NV12BufferHandle, VideoFrameBufferHandle,
 };
 use crate::{
-    CxxString, CxxStringRef, Error, MapStringStringRef, MapStringStringRefMut, Result, ScopedRef,
-    ffi,
+    CodecParameterMapRef, CodecParameterMapRefMut, CxxString, CxxStringRef, Error, Result,
+    ScopedRef, ffi,
 };
 use std::any::Any;
 use std::collections::HashMap;
@@ -198,9 +198,9 @@ impl SdpVideoFormat {
         self.as_ref().name()
     }
 
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let ptr = unsafe { ffi::webrtc_SdpVideoFormat_get_parameters(self.raw().as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(
+        CodecParameterMapRefMut::from_raw(expect_non_null(
             ptr,
             "webrtc_SdpVideoFormat_get_parameters",
         ))
@@ -275,9 +275,9 @@ impl<'a> SdpVideoFormatRef<'a> {
     }
 
     /// コーデックパラメータへの参照を返す。
-    pub fn parameters(&self) -> MapStringStringRef<'a> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'a> {
         let ptr = unsafe { ffi::webrtc_SdpVideoFormat_get_parameters_const(self.raw.as_ptr()) };
-        MapStringStringRef::from_raw(expect_non_null_const(
+        CodecParameterMapRef::from_raw(expect_non_null_const(
             ptr,
             "webrtc_SdpVideoFormat_get_parameters_const",
         ))
@@ -338,9 +338,9 @@ impl<'a> SdpVideoFormatRefMut<'a> {
         self.raw.as_ptr()
     }
 
-    pub fn parameters_mut(&mut self) -> MapStringStringRefMut<'_> {
+    pub fn parameters_mut(&mut self) -> CodecParameterMapRefMut<'_> {
         let ptr = unsafe { ffi::webrtc_SdpVideoFormat_get_parameters(self.raw.as_ptr()) };
-        MapStringStringRefMut::from_raw(expect_non_null(
+        CodecParameterMapRefMut::from_raw(expect_non_null(
             ptr,
             "webrtc_SdpVideoFormat_get_parameters",
         ))
@@ -353,7 +353,7 @@ impl<'a> SdpVideoFormatRefMut<'a> {
         self.cref.name()
     }
 
-    pub fn parameters(&self) -> MapStringStringRef<'_> {
+    pub fn parameters(&self) -> CodecParameterMapRef<'_> {
         self.cref.parameters()
     }
 

@@ -26,11 +26,7 @@ namespace {
 
 // webrtc::LogSink の C ラッパー実装。
 //
-// libwebrtc は LoggingConfig::AddSink で登録した sink へ常に
-// OnLogMessage(const LogLineRef&) を届けるため、そのオーバーロードだけを
-// オーバーライドして C のコールバックへ転送する。他のオーバーロード
-// （std::string / absl::string_view / severity / tag の各版）は互換のための
-// 残存であり、webrtc::LogSink の既定実装（委譲）に任せる。
+// OnLogMessage が受け取った LogLineRef を加工せず C のコールバックへ渡す。
 class LogSinkImpl : public webrtc::LogSink {
  public:
   LogSinkImpl(const struct webrtc_LogSink_cbs* cbs, void* user_data)
@@ -43,12 +39,6 @@ class LogSinkImpl : public webrtc::LogSink {
   }
 
   ~LogSinkImpl() override { cbs_.OnDestroy(user_data_); }
-
-  // 純粋仮想の実装。LogMessage は LoggingConfig::AddSink で登録された sink へ
-  // 常に OnLogMessage(const LogLineRef&) を届けるため、このメソッドは抽象クラス
-  // にならないための実装であり、実務では呼ばれない。Cbs に string 版コールバック
-  // は設けず、情報を失わないよう LogLineRef 版へ統一している。
-  void OnLogMessage(const std::string& /* message */) override {}
 
   void OnLogMessage(const webrtc::LogLineRef& line) override {
     // webrtc::LogLineRef をそのまま C の型として渡す（reinterpret_cast）。
