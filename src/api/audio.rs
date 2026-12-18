@@ -3267,3 +3267,352 @@ impl AudioDecoderFactory {
         })
     }
 }
+
+/// webrtc::AudioFrame のラッパー。
+///
+/// 10 ms 分の int16 PCM サンプルをチャネルごとにインターリーブして保持する。
+/// ステレオの場合は左チャネルから交互に並ぶ。
+pub struct AudioFrame {
+    raw: NonNull<ffi::webrtc_AudioFrame>,
+}
+
+unsafe impl Send for AudioFrame {}
+
+impl AudioFrame {
+    /// サンプルレートもチャネル数も設定されていない AudioFrame を生成する。
+    ///
+    /// `samples_per_channel()` と `num_channels()` は 0 になる。
+    /// 生成直後のフレームはミュートされている。
+    pub fn new() -> Self {
+        let raw = expect_non_null(
+            unsafe { ffi::webrtc_AudioFrame_new() },
+            "webrtc_AudioFrame_new",
+        );
+        Self { raw }
+    }
+
+    /// サンプルレートとチャネル数を指定して AudioFrame を生成する。
+    ///
+    /// 生成直後のフレームはミュートされている。
+    pub fn new_with_sample_rate_and_channels(sample_rate_hz: i32, num_channels: usize) -> Self {
+        let raw = expect_non_null(
+            unsafe { ffi::webrtc_AudioFrame_new_with_config(sample_rate_hz, num_channels) },
+            "webrtc_AudioFrame_new_with_config",
+        );
+        Self { raw }
+    }
+
+    /// 保持できる 16 bit サンプルの最大数を返す。
+    pub fn max_16bit_samples(&self) -> usize {
+        unsafe { ffi::webrtc_AudioFrame_max_16bit_samples(self.raw.as_ptr()) }
+    }
+
+    /// 1 チャネルあたりのサンプル数を返す。
+    pub fn samples_per_channel(&self) -> usize {
+        unsafe { ffi::webrtc_AudioFrame_samples_per_channel(self.raw.as_ptr()) }
+    }
+
+    /// サンプルレート (Hz) を返す。
+    pub fn sample_rate_hz(&self) -> i32 {
+        unsafe { ffi::webrtc_AudioFrame_sample_rate_hz(self.raw.as_ptr()) }
+    }
+
+    /// チャネル数を返す。
+    pub fn num_channels(&self) -> usize {
+        unsafe { ffi::webrtc_AudioFrame_num_channels(self.raw.as_ptr()) }
+    }
+
+    /// 全チャネルのサンプルをインターリーブしたスライスを返す。
+    ///
+    /// 現在のフレームが保持する有効なサンプルだけを対象とする。ミュートされて
+    /// いるフレームではすべて 0 になる。
+    pub fn data(&self) -> &[i16] {
+        let len = self.samples_per_channel() * self.num_channels();
+        if len == 0 {
+            return &[];
+        }
+        let ptr = unsafe { ffi::webrtc_AudioFrame_data(self.raw.as_ptr()) };
+        assert!(!ptr.is_null(), "BUG: webrtc_AudioFrame_data returned null");
+        unsafe { slice::from_raw_parts(ptr, len) }
+    }
+
+    /// 全チャネルのサンプルをインターリーブしたスライスを可変参照する。
+    ///
+    /// ミュートされているフレームでは、呼び出し時に全サンプルを 0 で初期化して
+    /// ミュートを解除する。
+    pub fn data_mut(&mut self) -> &mut [i16] {
+        let len = self.samples_per_channel() * self.num_channels();
+        if len == 0 {
+            return &mut [];
+        }
+        let ptr = unsafe { ffi::webrtc_AudioFrame_mutable_data(self.raw.as_ptr()) };
+        assert!(
+            !ptr.is_null(),
+            "BUG: webrtc_AudioFrame_mutable_data returned null"
+        );
+        unsafe { slice::from_raw_parts_mut(ptr, len) }
+    }
+
+    /// 1 チャネルあたりのサンプル数とチャネル数を更新し、その範囲のサンプルを
+    /// 可変参照する。
+    ///
+    /// 更新後の `samples_per_channel()` と `num_channels()` は引数の値を返す。
+    /// ミュートされているフレームでは、呼び出し時に指定した範囲を 0 で初期化して
+    /// ミュートを解除する。
+    pub fn data_mut_with_size(
+        &mut self,
+        samples_per_channel: usize,
+        num_channels: usize,
+    ) -> &mut [i16] {
+        let total_samples = samples_per_channel
+            .checked_mul(num_channels)
+            .expect("samples_per_channel * num_channels overflowed");
+        assert!(
+            total_samples <= self.max_16bit_samples(),
+            "samples_per_channel * num_channels must be at most max_16bit_samples()"
+        );
+        let mut ptr: *mut i16 = std::ptr::null_mut();
+        let mut len = 0;
+        unsafe {
+            ffi::webrtc_AudioFrame_mutable_data_with_size(
+                self.raw.as_ptr(),
+                samples_per_channel,
+                num_channels,
+                &mut ptr,
+                &mut len,
+            );
+        }
+        if len == 0 {
+            return &mut [];
+        }
+        assert!(
+            !ptr.is_null(),
+            "BUG: webrtc_AudioFrame_mutable_data_with_size returned null"
+        );
+        unsafe { slice::from_raw_parts_mut(ptr, len) }
+    }
+
+    /// フレームをミュートする。
+    ///
+    /// ミュート中の `data()` はすべて 0 を返す。
+    pub fn mute(&mut self) {
+        unsafe { ffi::webrtc_AudioFrame_Mute(self.raw.as_ptr()) }
+    }
+
+    /// フレームがミュートされているかどうかを返す。
+    pub fn muted(&self) -> bool {
+        unsafe { ffi::webrtc_AudioFrame_muted(self.raw.as_ptr()) != 0 }
+    }
+
+    /// src の内容をこのフレームへ複製する。
+    ///
+    /// サンプル、タイムスタンプ類、ミュート状態が複製される。
+    pub fn copy_from(&mut self, src: &AudioFrame) {
+        unsafe { ffi::webrtc_AudioFrame_CopyFrom(self.raw.as_ptr(), src.raw.as_ptr()) }
+    }
+
+    /// RTP タイムスタンプを返す。
+    pub fn timestamp(&self) -> u32 {
+        unsafe { ffi::webrtc_AudioFrame_get_timestamp(self.raw.as_ptr()) }
+    }
+
+    /// RTP タイムスタンプを設定する。
+    pub fn set_timestamp(&mut self, value: u32) {
+        unsafe { ffi::webrtc_AudioFrame_set_timestamp(self.raw.as_ptr(), value) }
+    }
+
+    /// 最初のフレームからの経過時間 (ミリ秒) を返す。
+    ///
+    /// -1 は未初期化を表す。
+    pub fn elapsed_time_ms(&self) -> i64 {
+        unsafe { ffi::webrtc_AudioFrame_get_elapsed_time_ms(self.raw.as_ptr()) }
+    }
+
+    /// 最初のフレームからの経過時間 (ミリ秒) を設定する。
+    pub fn set_elapsed_time_ms(&mut self, value: i64) {
+        unsafe { ffi::webrtc_AudioFrame_set_elapsed_time_ms(self.raw.as_ptr(), value) }
+    }
+
+    /// ローカルタイムベースでの推定キャプチャ時刻 (ミリ秒) を返す。
+    ///
+    /// -1 は未初期化を表す。
+    pub fn ntp_time_ms(&self) -> i64 {
+        unsafe { ffi::webrtc_AudioFrame_get_ntp_time_ms(self.raw.as_ptr()) }
+    }
+
+    /// ローカルタイムベースでの推定キャプチャ時刻 (ミリ秒) を設定する。
+    pub fn set_ntp_time_ms(&mut self, value: i64) {
+        unsafe { ffi::webrtc_AudioFrame_set_ntp_time_ms(self.raw.as_ptr(), value) }
+    }
+}
+
+impl Default for AudioFrame {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for AudioFrame {
+    fn clone(&self) -> Self {
+        let mut frame = Self::new();
+        frame.copy_from(self);
+        frame
+    }
+}
+
+impl Drop for AudioFrame {
+    fn drop(&mut self) {
+        unsafe { ffi::webrtc_AudioFrame_delete(self.raw.as_ptr()) };
+    }
+}
+
+/// webrtc::PushResampler<int16_t> のラッパー。
+///
+/// 10 ms 分の int16 PCM サンプルのサンプルレートを変換する。
+pub struct PushResamplerInt16 {
+    raw: NonNull<ffi::webrtc_PushResamplerInt16>,
+}
+
+unsafe impl Send for PushResamplerInt16 {}
+
+impl PushResamplerInt16 {
+    /// 変換設定を持たない PushResamplerInt16 を生成する。
+    ///
+    /// 変換設定は最初の `resample` 呼び出しで初期化される。
+    pub fn new() -> Self {
+        let raw = expect_non_null(
+            unsafe { ffi::webrtc_PushResamplerInt16_new() },
+            "webrtc_PushResamplerInt16_new",
+        );
+        Self { raw }
+    }
+
+    /// 変換元と変換先の 1 チャネルあたりのサンプル数とチャネル数を指定して
+    /// PushResamplerInt16 を生成する。
+    pub fn new_with_config(
+        src_samples_per_channel: usize,
+        dst_samples_per_channel: usize,
+        num_channels: usize,
+    ) -> Self {
+        let raw = expect_non_null(
+            unsafe {
+                ffi::webrtc_PushResamplerInt16_new_with_config(
+                    src_samples_per_channel,
+                    dst_samples_per_channel,
+                    num_channels,
+                )
+            },
+            "webrtc_PushResamplerInt16_new_with_config",
+        );
+        Self { raw }
+    }
+
+    /// インターリーブされた int16 サンプルのサンプルレートを変換する。
+    ///
+    /// `src_data` の長さは `src_samples_per_channel * src_num_channels`、
+    /// `dst_data` の長さは `dst_samples_per_channel * dst_num_channels` で
+    /// なければならない。
+    pub fn resample(
+        &mut self,
+        src_data: &[i16],
+        src_samples_per_channel: usize,
+        src_num_channels: usize,
+        dst_data: &mut [i16],
+        dst_samples_per_channel: usize,
+        dst_num_channels: usize,
+    ) {
+        let src_len = src_samples_per_channel
+            .checked_mul(src_num_channels)
+            .expect("src_samples_per_channel * src_num_channels overflowed");
+        let dst_len = dst_samples_per_channel
+            .checked_mul(dst_num_channels)
+            .expect("dst_samples_per_channel * dst_num_channels overflowed");
+        assert_eq!(
+            src_data.len(),
+            src_len,
+            "src_data length must equal src_samples_per_channel * src_num_channels"
+        );
+        assert_eq!(
+            dst_data.len(),
+            dst_len,
+            "dst_data length must equal dst_samples_per_channel * dst_num_channels"
+        );
+        unsafe {
+            ffi::webrtc_PushResamplerInt16_Resample(
+                self.raw.as_ptr(),
+                src_data.as_ptr(),
+                src_samples_per_channel,
+                src_num_channels,
+                dst_data.as_mut_ptr(),
+                dst_samples_per_channel,
+                dst_num_channels,
+            )
+        }
+    }
+}
+
+impl Default for PushResamplerInt16 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for PushResamplerInt16 {
+    fn drop(&mut self) {
+        unsafe { ffi::webrtc_PushResamplerInt16_delete(self.raw.as_ptr()) };
+    }
+}
+
+/// AudioFrame の音声を変換先のサンプルレートとチャネル数へ変換する。
+///
+/// `src_frame` は 10 ms 分のサンプルを保持していなければならない。`dst_frame` は
+/// 変換先のサンプルレートとチャネル数を指定して生成しておく必要がある。変換後は
+/// `dst_frame` の `samples_per_channel` が 10 ms 分に更新される。`src_frame` の
+/// `timestamp` / `elapsed_time_ms` / `ntp_time_ms` は `dst_frame` へコピーされる。
+pub fn remix_and_resample(
+    src_frame: &AudioFrame,
+    resampler: &mut PushResamplerInt16,
+    dst_frame: &mut AudioFrame,
+) {
+    unsafe {
+        ffi::webrtc_voe_RemixAndResample(
+            src_frame.raw.as_ptr(),
+            resampler.raw.as_ptr(),
+            dst_frame.raw.as_ptr(),
+        )
+    }
+}
+
+/// インターリーブされた int16 サンプルを変換先のサンプルレートとチャネル数へ
+/// 変換する。
+///
+/// `src_data` の長さは `samples_per_channel * num_channels` でなければならない。
+/// `dst_frame` は変換先のサンプルレートとチャネル数を指定して生成しておく必要が
+/// ある。
+pub fn remix_and_resample_with_interleaved_view(
+    src_data: &[i16],
+    samples_per_channel: usize,
+    num_channels: usize,
+    sample_rate_hz: i32,
+    resampler: &mut PushResamplerInt16,
+    dst_frame: &mut AudioFrame,
+) {
+    let src_len = samples_per_channel
+        .checked_mul(num_channels)
+        .expect("samples_per_channel * num_channels overflowed");
+    assert_eq!(
+        src_data.len(),
+        src_len,
+        "src_data length must equal samples_per_channel * num_channels"
+    );
+    unsafe {
+        ffi::webrtc_voe_RemixAndResampleWithInterleavedView(
+            src_data.as_ptr(),
+            samples_per_channel,
+            num_channels,
+            sample_rate_hz,
+            resampler.raw.as_ptr(),
+            dst_frame.raw.as_ptr(),
+        )
+    }
+}

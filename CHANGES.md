@@ -11,6 +11,12 @@
 
 ## develop
 
+- [ADD] 音声フレームのミックスとリサンプルを行えるようにする
+  - `AudioFrame` / `PushResamplerInt16` / `remix_and_resample` を追加する
+  - `AudioFrame` にミュート状態の取得と設定、`copy_from` と `Clone` を追加する
+  - webrtc_c に `webrtc_AudioFrame` / `webrtc_PushResamplerInt16` / `webrtc_voe_RemixAndResample` を追加する
+  - @melpon
+
 ## 0.160.0
 
 **リリース日**: 2026-12-08
