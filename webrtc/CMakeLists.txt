@@ -426,6 +426,7 @@ add_library(webrtc_c
   STATIC
     src/webrtc_c/api/audio/audio_device.cc
     src/webrtc_c/api/audio/audio_device_defines.cc
+    src/webrtc_c/api/audio/audio_frame.cc
     src/webrtc_c/api/audio/audio_options.cc
     src/webrtc_c/api/audio/audio_processing.cc
     src/webrtc_c/api/audio_codecs/audio_codec_pair_id.cc
@@ -478,6 +479,8 @@ add_library(webrtc_c
     src/webrtc_c/api/video_codecs/sdp_video_format.cc
     src/webrtc_c/api/video_codecs/video_decoder_factory.cc
     src/webrtc_c/api/video_codecs/video_encoder_factory.cc
+    src/webrtc_c/audio/remix_resample.cc
+    src/webrtc_c/common_audio/resampler/include/push_resampler.cc
     src/webrtc_c/modules/video_coding/codecs/h264/include/h264_globals.cc
     src/webrtc_c/modules/video_coding/codecs/interface/common_constants.cc
     src/webrtc_c/modules/video_coding/codecs/vp8/include/vp8_globals.cc

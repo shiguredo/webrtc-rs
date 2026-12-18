@@ -6806,3 +6806,191 @@ fn encoded_image_buffer_clone() {
         "元の EncodedImageBuffer の drop 後に clone が使えません"
     );
 }
+
+#[test]
+fn audio_frame_remix_and_resample_to_mono_16khz() {
+    // 48 kHz ステレオ (10 ms で 480 サンプル) の変換元フレームを生成する。
+    let mut src = AudioFrame::new_with_sample_rate_and_channels(48_000, 2);
+    assert_eq!(src.samples_per_channel(), 480);
+    assert_eq!(src.num_channels(), 2);
+    assert_eq!(src.data().len(), 960);
+
+    // 左右チャネルに同じ 440 Hz のサイン波を書き込む。
+    {
+        let data = src.data_mut();
+        assert_eq!(data.len(), 960);
+        for (i, sample) in data.iter_mut().enumerate() {
+            let t = (i / 2) as f32 / 48_000.0;
+            *sample = ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 10_000.0) as i16;
+        }
+    }
+    src.set_timestamp(1234);
+    src.set_elapsed_time_ms(10);
+    src.set_ntp_time_ms(20);
+
+    // 16 kHz モノラル (10 ms で 160 サンプル) の変換先フレームを生成する。
+    let mut dst = AudioFrame::new_with_sample_rate_and_channels(16_000, 1);
+    assert_eq!(dst.samples_per_channel(), 160);
+    assert_eq!(dst.num_channels(), 1);
+
+    let mut resampler = PushResamplerInt16::new();
+    remix_and_resample(&src, &mut resampler, &mut dst);
+
+    // 変換後のフレームが 160 サンプル・1 チャネル・16 kHz になっていることを確認する。
+    assert_eq!(dst.samples_per_channel(), 160);
+    assert_eq!(dst.num_channels(), 1);
+    assert_eq!(dst.sample_rate_hz(), 16_000);
+    assert_eq!(dst.data().len(), 160);
+    // 変換元のタイムスタンプ類が引き継がれることを確認する。
+    assert_eq!(dst.timestamp(), 1234);
+    assert_eq!(dst.elapsed_time_ms(), 10);
+    assert_eq!(dst.ntp_time_ms(), 20);
+    // 無音にならず実際にサンプルが変換されていることを確認する。
+    assert!(dst.data().iter().any(|&sample| sample != 0));
+}
+
+#[test]
+fn audio_frame_remix_and_resample_keeps_same_layout() {
+    // 48 kHz ステレオの変換元フレームに、サンプルごとに異なる値を書き込む。
+    let mut src = AudioFrame::new_with_sample_rate_and_channels(48_000, 2);
+    {
+        let data = src.data_mut();
+        for (i, sample) in data.iter_mut().enumerate() {
+            *sample = (i as i16).wrapping_mul(3);
+        }
+    }
+    let src_data = src.data().to_vec();
+
+    // 同じ 48 kHz ステレオの変換先フレームを生成する。
+    let mut dst = AudioFrame::new_with_sample_rate_and_channels(48_000, 2);
+    let mut resampler = PushResamplerInt16::new();
+    remix_and_resample(&src, &mut resampler, &mut dst);
+
+    // サンプル数とチャネル数が変わらず、サンプル値もそのままコピーされることを確認する。
+    assert_eq!(dst.samples_per_channel(), 480);
+    assert_eq!(dst.num_channels(), 2);
+    assert_eq!(dst.sample_rate_hz(), 48_000);
+    assert_eq!(dst.data(), src_data.as_slice());
+}
+
+#[test]
+fn audio_frame_remix_and_resample_silence_stays_silent() {
+    // 48 kHz ステレオの無音データ (10 ms で 480 サンプル x 2 チャネル) を生成する。
+    let src_data = vec![0i16; 960];
+    let mut dst = AudioFrame::new_with_sample_rate_and_channels(16_000, 1);
+    let mut resampler = PushResamplerInt16::new();
+    remix_and_resample_with_interleaved_view(&src_data, 480, 2, 48_000, &mut resampler, &mut dst);
+
+    // 無音の入力を変換した結果がすべて 0 になることを確認する。
+    assert_eq!(dst.samples_per_channel(), 160);
+    assert_eq!(dst.num_channels(), 1);
+    assert!(dst.data().iter().all(|&sample| sample == 0));
+}
+
+#[test]
+fn push_resampler_int16_resamples_interleaved() {
+    // 48 kHz モノラルの 480 サンプルを生成する。
+    let src_data: Vec<i16> = (0..480)
+        .map(|i| {
+            let t = i as f32 / 48_000.0;
+            ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 10_000.0) as i16
+        })
+        .collect();
+    // 16 kHz モノラルの 160 サンプルへ変換する。
+    let mut dst_data = vec![0i16; 160];
+    let mut resampler = PushResamplerInt16::new_with_config(480, 160, 1);
+    resampler.resample(&src_data, 480, 1, &mut dst_data, 160, 1);
+
+    // 変換結果が無音でないことを確認する。
+    assert!(dst_data.iter().any(|&sample| sample != 0));
+}
+
+#[test]
+fn audio_frame_data_mut_with_size_updates_dimensions() {
+    // 何も設定されていないフレームはサンプル数もチャネル数も 0 で、ミュートされていることを確認する。
+    let mut frame = AudioFrame::new();
+    assert_eq!(frame.sample_rate_hz(), 0);
+    assert_eq!(frame.samples_per_channel(), 0);
+    assert_eq!(frame.num_channels(), 0);
+    assert!(frame.muted());
+    assert!(frame.data().is_empty());
+
+    // サンプル数とチャネル数を指定して書き込み範囲を更新できることを確認する。
+    {
+        let data = frame.data_mut_with_size(160, 1);
+        assert_eq!(data.len(), 160);
+        data.fill(1);
+    }
+    // 更新後のサンプル数とチャネル数が引数の値になり、ミュートが解除されることを確認する。
+    assert_eq!(frame.samples_per_channel(), 160);
+    assert_eq!(frame.num_channels(), 1);
+    assert!(!frame.muted());
+    assert!(frame.data().iter().all(|&sample| sample == 1));
+}
+
+#[test]
+fn audio_frame_mute_unmute_round_trip() {
+    // 生成直後のフレームはミュートされていることを確認する。
+    let mut frame = AudioFrame::new_with_sample_rate_and_channels(48_000, 2);
+    assert!(frame.muted());
+    assert!(frame.data().iter().all(|&sample| sample == 0));
+
+    // data_mut() を呼ぶとミュートが解除され、書き込んだサンプルが data() に反映されることを確認する。
+    frame.data_mut()[0] = 1234;
+    assert!(!frame.muted());
+    assert_eq!(frame.data()[0], 1234);
+
+    // mute() すると data() がすべて 0 になることを確認する。
+    frame.mute();
+    assert!(frame.muted());
+    assert!(frame.data().iter().all(|&sample| sample == 0));
+
+    // ミュート中の data_mut() は全サンプルを 0 で初期化してからミュートを解除することを確認する。
+    {
+        let data = frame.data_mut();
+        assert_eq!(data.len(), 960);
+        assert_eq!(data[0], 0);
+        data[0] = 5678;
+    }
+    assert!(!frame.muted());
+    assert_eq!(frame.data()[0], 5678);
+}
+
+#[test]
+fn audio_frame_clone_copies_state() {
+    // サンプルとタイムスタンプ類を設定したフレームを生成する。
+    let mut src = AudioFrame::new_with_sample_rate_and_channels(48_000, 1);
+    src.data_mut()[0] = 1234;
+    src.set_timestamp(1234);
+    src.set_elapsed_time_ms(10);
+    src.set_ntp_time_ms(20);
+
+    // Clone で複製したフレームが元のフレームと同じ状態になることを確認する。
+    let cloned = src.clone();
+    assert_eq!(cloned.samples_per_channel(), 480);
+    assert_eq!(cloned.sample_rate_hz(), 48_000);
+    assert_eq!(cloned.num_channels(), 1);
+    assert!(!cloned.muted());
+    assert_eq!(cloned.data()[0], 1234);
+    assert_eq!(cloned.timestamp(), 1234);
+    assert_eq!(cloned.elapsed_time_ms(), 10);
+    assert_eq!(cloned.ntp_time_ms(), 20);
+
+    // 複製元を書き換えても複製先に影響しないことを確認する。
+    src.data_mut()[0] = 5678;
+    assert_eq!(cloned.data()[0], 1234);
+
+    // copy_from でも同じ内容を複製できることを確認する。
+    let mut copied = AudioFrame::new();
+    copied.copy_from(&src);
+    assert_eq!(copied.samples_per_channel(), 480);
+    assert_eq!(copied.num_channels(), 1);
+    assert_eq!(copied.data()[0], 5678);
+    assert_eq!(copied.timestamp(), 1234);
+
+    // ミュート状態も複製されることを確認する。
+    src.mute();
+    let muted = src.clone();
+    assert!(muted.muted());
+    assert!(muted.data().iter().all(|&sample| sample == 0));
+}
