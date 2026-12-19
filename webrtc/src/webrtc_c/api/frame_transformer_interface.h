@@ -99,8 +99,15 @@ webrtc_TransformableFrameInterface_GetRtpTimestampInfo(
 WEBRTC_EXPORT void webrtc_TransformableFrameInterface_SetRTPTimestamp(
     struct webrtc_TransformableFrameInterface* self,
     uint32_t rtp_timestamp_with_offset);
-// Direction を返す。0=kUnknown, 1=kReceiver, 2=kSender。
-WEBRTC_EXPORT int webrtc_TransformableFrameInterface_GetDirection(
+typedef int webrtc_TransformableFrameInterface_Direction;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableFrameInterface_Direction_kUnknown;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableFrameInterface_Direction_kReceiver;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableFrameInterface_Direction_kSender;
+WEBRTC_EXPORT webrtc_TransformableFrameInterface_Direction
+webrtc_TransformableFrameInterface_GetDirection(
     const struct webrtc_TransformableFrameInterface* self);
 WEBRTC_EXPORT struct std_string_unique*
 webrtc_TransformableFrameInterface_GetMimeType(
@@ -154,6 +161,57 @@ webrtc_TransformableVideoFrameInterface_Metadata(
 WEBRTC_EXPORT void webrtc_TransformableVideoFrameInterface_SetMetadata(
     struct webrtc_TransformableVideoFrameInterface* self,
     const struct webrtc_VideoFrameMetadata* metadata);
+
+// -------------------------
+// webrtc::TransformableAudioFrameInterface
+// -------------------------
+
+struct webrtc_TransformableAudioFrameInterface;
+
+WEBRTC_DECLARE_CAST(webrtc_TransformableFrameInterface,
+                    webrtc_TransformableAudioFrameInterface);
+WEBRTC_DECLARE_CAST_CONST(webrtc_TransformableFrameInterface,
+                          webrtc_TransformableAudioFrameInterface);
+
+typedef int webrtc_TransformableAudioFrameInterface_FrameType;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameSpeech;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameCN;
+
+// std::span のデータを借用して返す。呼び出し側は解放しない。
+WEBRTC_EXPORT void
+webrtc_TransformableAudioFrameInterface_GetContributingSources(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    const uint32_t** out_data,
+    size_t* out_len);
+// std::optional<uint16_t> を返す。
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_SequenceNumber(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint16_t* out_value);
+// std::optional<uint64_t> を返す。
+WEBRTC_EXPORT void
+webrtc_TransformableAudioFrameInterface_AbsoluteCaptureTimestamp(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint64_t* out_value);
+WEBRTC_EXPORT webrtc_TransformableAudioFrameInterface_FrameType
+webrtc_TransformableAudioFrameInterface_Type(
+    const struct webrtc_TransformableAudioFrameInterface* self);
+// std::optional<uint8_t> を返す。
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_AudioLevel(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint8_t* out_value);
+WEBRTC_EXPORT int webrtc_TransformableAudioFrameInterface_CanSetAudioLevel(
+    const struct webrtc_TransformableAudioFrameInterface* self);
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_SetAudioLevel(
+    struct webrtc_TransformableAudioFrameInterface* self,
+    int has,
+    const uint8_t* audio_level_dbov);
 
 // -------------------------
 // webrtc::TransformedFrameCallback

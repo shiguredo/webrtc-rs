@@ -11,6 +11,8 @@
 
 ## develop
 
+- [CHANGE] `TransformableFrameDirection` の `Unknown(i32)` を削除し、値を持たない `Unknown` と定義外の値を保持する `Other(i32)` を用意する
+  - @melpon
 - [ADD] 音声フレームのミックスとリサンプルを行えるようにする
   - `AudioFrame` / `PushResamplerInt16` / `remix_and_resample` を追加する
   - `AudioFrame` にミュート状態の取得と設定、`copy_from` と `Clone` を追加する
@@ -20,6 +22,17 @@
   - 10 ms の音声フレームから音声確率を計算する VAD を利用できるようにする
   - 実行環境で利用可能な CPU 機能を取得し、VAD の生成時に指定できるようにする
   - webrtc_c に `webrtc_VoiceActivityDetectorWrapper` と `webrtc_AvailableCpuFeatures` を追加する
+  - @melpon
+- [ADD] `TransformableAudioFrame` と `TransformableAudioFrameType` を追加する
+  - `FrameTransformer` のハンドラで受け取った音声フレームを `TransformableAudioFrame` へダウンキャストし、CSRC / シーケンス番号 / absolute capture timestamp / フレーム種別 / audio level を取得できる
+  - audio level を変更できるフレームでは `set_audio_level` で書き換えられる
+  - webrtc_c に `webrtc_TransformableAudioFrameInterface` の getter / setter とキャスト関数を追加する
+  - @melpon
+- [ADD] webrtc_c に `webrtc_TransformableFrameInterface_Direction` の typedef と定数を追加する
+  - @melpon
+- [ADD] `WinsockInitializer` を追加する
+  - Windows で libwebrtc がソケットを使う前に Winsock を初期化できるようにする
+  - webrtc_c に `webrtc_WinsockInitializer` を追加する
   - @melpon
 
 ## 0.160.0

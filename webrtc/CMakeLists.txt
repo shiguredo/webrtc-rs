@@ -608,6 +608,10 @@ function(bundle_static_library target static_libs bundled_target)
 endfunction()
 
 if (WEBRTC_C_TARGET STREQUAL "windows_x86_64")
+  target_sources(webrtc_c
+    PRIVATE
+      src/webrtc_c/rtc_base/win32_socket_init.cc
+  )
   # 文字コードを utf-8 として扱うのと、シンボルテーブル数を増やす。
   # clang-cl は C++ の例外が既定で無効なため、明示的に有効にする。
   target_compile_options(webrtc_c PRIVATE /utf-8 /bigobj /EHsc)

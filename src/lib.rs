@@ -32,6 +32,8 @@ pub use libyuv::{
     yuy2_to_i420,
 };
 pub use modules::*;
+#[cfg(windows)]
+pub use rtc_base::WinsockInitializer;
 pub use rtc_base::{
     Buffer, BufferRef, BufferRefMut, BufferS16Ref, BufferS16RefMut, SSLCertChainRef,
     SSLCertificateRef, SSLCertificateVerifier, SSLCertificateVerifierHandler, SSLIdentity, Thread,

@@ -1698,6 +1698,20 @@ fn generate_bindings(header: &Path, include_dir: &Path) {
         );
     }
 
+    if target_os == "windows" {
+        let windows_header = header
+            .parent()
+            .expect("ヘッダーの親ディレクトリを取得できませんでした")
+            .join("webrtc_c")
+            .join("windows.h");
+        println!("cargo:rerun-if-changed={}", windows_header.display());
+        builder = builder.header(
+            windows_header
+                .to_str()
+                .expect("ヘッダーパスを文字列に変換できませんでした"),
+        );
+    }
+
     if target_os == "android" {
         let ndk = resolve_android_ndk_from_env().expect(
             "ANDROID_NDK_HOME または ANDROID_NDK には有効な Android NDK パスを指定してください",
