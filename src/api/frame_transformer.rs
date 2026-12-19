@@ -107,19 +107,29 @@ pub enum RtpTimestampInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransformableFrameDirection {
     /// 方向が不明。
-    Unknown(i32),
+    Unknown,
     /// 受信側のフレーム。
     Receiver,
     /// 送信側のフレーム。
     Sender,
+    /// libwebrtc の `TransformableFrameInterface::Direction` に定義されていない値。
+    Other(i32),
 }
 
 impl TransformableFrameDirection {
-    fn from_raw(value: i32) -> Self {
-        match value {
-            1 => Self::Receiver,
-            2 => Self::Sender,
-            _ => Self::Unknown(value),
+    /// C API が返す方向の値を、Rust の方向へ変換する。
+    ///
+    /// libwebrtc の `TransformableFrameInterface::Direction` に定義されていない値は
+    /// `Other` として保持する。
+    pub fn from_raw(value: i32) -> Self {
+        if value == unsafe { ffi::webrtc_TransformableFrameInterface_Direction_kUnknown } {
+            Self::Unknown
+        } else if value == unsafe { ffi::webrtc_TransformableFrameInterface_Direction_kReceiver } {
+            Self::Receiver
+        } else if value == unsafe { ffi::webrtc_TransformableFrameInterface_Direction_kSender } {
+            Self::Sender
+        } else {
+            Self::Other(value)
         }
     }
 }
@@ -135,13 +145,15 @@ pub enum TransformableAudioFrameType {
     Speech,
     /// 無音フレーム (comfort noise)。
     ComfortNoise,
+    /// libwebrtc の `TransformableAudioFrameInterface::FrameType` に定義されていない値。
     Unknown(i32),
 }
 
 impl TransformableAudioFrameType {
-    /// C API が返す FrameType の値を、Rust の種別へ変換する。
+    /// C API が返す種別の値を、`TransformableAudioFrameType` へ変換する。
     ///
-    /// 未知の値は `Unknown` として保持する。
+    /// libwebrtc の `TransformableAudioFrameInterface::FrameType` に定義されていない
+    /// 値は `Unknown` としてそのまま保持する。
     pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame } {
             Self::Empty

@@ -5949,6 +5949,39 @@ fn frame_transformer_create_and_drop() {
 }
 
 #[test]
+fn transformable_frame_direction_from_raw() {
+    // C 側が公開する Direction の定数と Rust 側の変換が一致していることを確認する。
+    assert_eq!(
+        TransformableFrameDirection::from_raw(unsafe {
+            ffi::webrtc_TransformableFrameInterface_Direction_kUnknown
+        }),
+        TransformableFrameDirection::Unknown,
+        "kUnknown が Unknown に変換されていません"
+    );
+    assert_eq!(
+        TransformableFrameDirection::from_raw(unsafe {
+            ffi::webrtc_TransformableFrameInterface_Direction_kReceiver
+        }),
+        TransformableFrameDirection::Receiver,
+        "kReceiver が Receiver に変換されていません"
+    );
+    assert_eq!(
+        TransformableFrameDirection::from_raw(unsafe {
+            ffi::webrtc_TransformableFrameInterface_Direction_kSender
+        }),
+        TransformableFrameDirection::Sender,
+        "kSender が Sender に変換されていません"
+    );
+
+    // 定義されていない値は Other として保持され、そのまま戻る。
+    assert_eq!(
+        TransformableFrameDirection::from_raw(999),
+        TransformableFrameDirection::Other(999),
+        "定義されていない値が Other として保持されていません"
+    );
+}
+
+#[test]
 fn audio_frame_type_from_raw() {
     // C 側が公開する FrameType の定数と Rust 側の変換が一致していることを確認する。
     assert_eq!(

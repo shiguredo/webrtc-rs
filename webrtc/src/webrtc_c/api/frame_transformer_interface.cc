@@ -230,18 +230,19 @@ WEBRTC_EXPORT void webrtc_TransformableFrameInterface_SetRTPTimestamp(
   frame->SetRTPTimestamp(rtp_timestamp_with_offset);
 }
 
-WEBRTC_EXPORT int webrtc_TransformableFrameInterface_GetDirection(
+WEBRTC_EXPORT const int webrtc_TransformableFrameInterface_Direction_kUnknown =
+    static_cast<int>(webrtc::TransformableFrameInterface::Direction::kUnknown);
+WEBRTC_EXPORT const int webrtc_TransformableFrameInterface_Direction_kReceiver =
+    static_cast<int>(webrtc::TransformableFrameInterface::Direction::kReceiver);
+WEBRTC_EXPORT const int webrtc_TransformableFrameInterface_Direction_kSender =
+    static_cast<int>(webrtc::TransformableFrameInterface::Direction::kSender);
+
+WEBRTC_EXPORT webrtc_TransformableFrameInterface_Direction
+webrtc_TransformableFrameInterface_GetDirection(
     const struct webrtc_TransformableFrameInterface* self) {
   auto frame =
       reinterpret_cast<const webrtc::TransformableFrameInterface*>(self);
-  switch (frame->GetDirection()) {
-    case webrtc::TransformableFrameInterface::Direction::kReceiver:
-      return 1;
-    case webrtc::TransformableFrameInterface::Direction::kSender:
-      return 2;
-    default:
-      return 0;
-  }
+  return static_cast<int>(frame->GetDirection());
 }
 
 WEBRTC_EXPORT struct std_string_unique*
@@ -407,7 +408,8 @@ webrtc_TransformableAudioFrameInterface_AbsoluteCaptureTimestamp(
   webrtc_c::OptionalGet(value, out_has, out_value);
 }
 
-WEBRTC_EXPORT int webrtc_TransformableAudioFrameInterface_Type(
+WEBRTC_EXPORT webrtc_TransformableAudioFrameInterface_FrameType
+webrtc_TransformableAudioFrameInterface_Type(
     const struct webrtc_TransformableAudioFrameInterface* self) {
   auto frame =
       reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
