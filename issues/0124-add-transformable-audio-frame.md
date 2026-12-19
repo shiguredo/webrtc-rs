@@ -1,7 +1,7 @@
 # TransformableAudioFrameInterface を利用できるようにする
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-19
 - Branch: feature/add-transformable-audio-frame
 - Polished: {YYYY-MM-DD}
 
@@ -40,3 +40,11 @@
   - `SSRC` / `contributing_sources` / `sequence_number` / `audio_level` が取得できること
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[ADD]` が記載されている
+
+## 解決方法
+
+- webrtc_c に `webrtc_TransformableAudioFrameInterface` を追加し、`GetContributingSources` / `SequenceNumber` / `AbsoluteCaptureTimestamp` / `Type` / `AudioLevel` / `CanSetAudioLevel` / `SetAudioLevel` と const / 非 const のキャスト関数、`FrameType` の typedef と定数を公開した
+- Rust に `TransformableAudioFrame` と `TransformableAudioFrameType` を追加し、`TransformableFrame` から `TryFrom` でダウンキャストできるようにした
+- `TransformableFrameDirection` を `TransformableFrameInterface::Direction` の定数と比較して変換するようにし、`Unknown` と `Other(i32)` に分けた
+- `src/tests.rs` に 2 つの `PeerConnection` を接続し、送信側と受信側のハンドラで音声フレームを受け取るテストを追加した
+- `CHANGES.md` の `## develop` に `[ADD]` と `[CHANGE]` を追加した
