@@ -21,6 +21,11 @@
   - 実行環境で利用可能な CPU 機能を取得し、VAD の生成時に指定できるようにする
   - webrtc_c に `webrtc_VoiceActivityDetectorWrapper` と `webrtc_AvailableCpuFeatures` を追加する
   - @melpon
+- [ADD] `TransformableAudioFrame` と `TransformableAudioFrameType` を追加する
+  - `FrameTransformer` のハンドラで受け取った音声フレームを `TransformableAudioFrame` へダウンキャストし、CSRC / シーケンス番号 / absolute capture timestamp / フレーム種別 / audio level を取得できる
+  - audio level を変更できるフレームでは `set_audio_level` で書き換えられる
+  - webrtc_c に `webrtc_TransformableAudioFrameInterface` の getter / setter とキャスト関数を追加する
+  - @melpon
 
 ## 0.160.0
 

@@ -156,6 +156,58 @@ WEBRTC_EXPORT void webrtc_TransformableVideoFrameInterface_SetMetadata(
     const struct webrtc_VideoFrameMetadata* metadata);
 
 // -------------------------
+// webrtc::TransformableAudioFrameInterface
+// -------------------------
+
+struct webrtc_TransformableAudioFrameInterface;
+
+WEBRTC_DECLARE_CAST(webrtc_TransformableFrameInterface,
+                    webrtc_TransformableAudioFrameInterface);
+WEBRTC_DECLARE_CAST_CONST(webrtc_TransformableFrameInterface,
+                          webrtc_TransformableAudioFrameInterface);
+
+// TransformableAudioFrameInterface::FrameType の値。
+// 0=kEmptyFrame, 1=kAudioFrameSpeech, 2=kAudioFrameCN。
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameSpeech;
+WEBRTC_EXPORT extern const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameCN;
+
+// std::span のデータを借用して返す。呼び出し側は解放しない。
+WEBRTC_EXPORT void
+webrtc_TransformableAudioFrameInterface_GetContributingSources(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    const uint32_t** out_data,
+    size_t* out_len);
+// std::optional<uint16_t> を返す。
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_SequenceNumber(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint16_t* out_value);
+// std::optional<uint64_t> を返す。
+WEBRTC_EXPORT void
+webrtc_TransformableAudioFrameInterface_AbsoluteCaptureTimestamp(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint64_t* out_value);
+// FrameType を返す。
+WEBRTC_EXPORT int webrtc_TransformableAudioFrameInterface_Type(
+    const struct webrtc_TransformableAudioFrameInterface* self);
+// std::optional<uint8_t> を返す。
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_AudioLevel(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint8_t* out_value);
+WEBRTC_EXPORT int webrtc_TransformableAudioFrameInterface_CanSetAudioLevel(
+    const struct webrtc_TransformableAudioFrameInterface* self);
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_SetAudioLevel(
+    struct webrtc_TransformableAudioFrameInterface* self,
+    int has,
+    const uint8_t* audio_level_dbov);
+
+// -------------------------
 // webrtc::TransformedFrameCallback
 // -------------------------
 

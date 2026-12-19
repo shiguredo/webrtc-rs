@@ -124,6 +124,41 @@ impl TransformableFrameDirection {
     }
 }
 
+/// 音声フレームの種別を表す。
+///
+/// libwebrtc の `TransformableAudioFrameInterface::FrameType` に対応する。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransformableAudioFrameType {
+    /// データを持たないフレーム。
+    Empty,
+    /// 音声フレーム。
+    Speech,
+    /// 無音フレーム (comfort noise)。
+    ComfortNoise,
+    Unknown(i32),
+}
+
+impl TransformableAudioFrameType {
+    /// C API が返す FrameType の値を、Rust の種別へ変換する。
+    ///
+    /// 未知の値は `Unknown` として保持する。
+    pub fn from_raw(value: i32) -> Self {
+        if value == unsafe { ffi::webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame } {
+            Self::Empty
+        } else if value
+            == unsafe { ffi::webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameSpeech }
+        {
+            Self::Speech
+        } else if value
+            == unsafe { ffi::webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameCN }
+        {
+            Self::ComfortNoise
+        } else {
+            Self::Unknown(value)
+        }
+    }
+}
+
 /// エンコード済みフレームの変換処理を実装するトレイト。
 ///
 /// [FrameTransformer::new_with_handler] に渡し、送信時はエンコーダーと
@@ -365,6 +400,9 @@ impl FrameTransformer {
 /// エンコード済みフレームの所有権 (unique_ptr) を保持する。
 /// [FrameTransformerHandler] にはこの型を渡し、変換後の配送と破棄は
 /// libwebrtc 側で行う。
+///
+/// 音声フレームは [TransformableAudioFrame] へ、映像フレームは
+/// [TransformableVideoFrame] へ [TryFrom] で変換できる。
 pub struct TransformableFrame {
     raw_unique: NonNull<ffi::webrtc_TransformableFrameInterface_unique>,
 }
@@ -575,8 +613,8 @@ impl Drop for TransformableFrame {
 
 /// webrtc::TransformableVideoFrameInterface の所有ラッパー。
 ///
-/// [TransformableFrame] から [TryFrom] で変換する。MIME type が `video/` で
-/// 始まる場合のみ変換でき、それ以外の場合はフレームをそのまま返す。
+/// 映像のエンコード済みフレームに、キーフレーム判定 / RID / メタデータの
+/// 取得とメタデータの設定を提供する。
 pub struct TransformableVideoFrame {
     base: TransformableFrame,
 }
@@ -682,6 +720,169 @@ impl TryFrom<TransformableFrame> for TransformableVideoFrame {
         let mime = frame.mime_type().expect("BUG: failed to get the MIME type");
         if mime.starts_with("video/") {
             Ok(TransformableVideoFrame { base: frame })
+        } else {
+            Err(frame)
+        }
+    }
+}
+
+/// webrtc::TransformableAudioFrameInterface の所有ラッパー。
+///
+/// 音声のエンコード済みフレームに、CSRC / シーケンス番号 /
+/// absolute capture timestamp / フレーム種別 / audio level の取得と
+/// audio level の設定を提供する。
+pub struct TransformableAudioFrame {
+    base: TransformableFrame,
+}
+
+unsafe impl Send for TransformableAudioFrame {}
+
+impl TransformableAudioFrame {
+    fn as_audio_ptr(&self) -> *const ffi::webrtc_TransformableAudioFrameInterface {
+        let raw = unsafe {
+            ffi::webrtc_TransformableFrameInterface_cast_to_webrtc_TransformableAudioFrameInterface_const(
+                self.base.as_ptr(),
+            )
+        };
+        expect_non_null_const(
+            raw,
+            "webrtc_TransformableFrameInterface_cast_to_webrtc_TransformableAudioFrameInterface_const",
+        )
+        .as_ptr()
+    }
+
+    fn as_audio_mut_ptr(&mut self) -> *mut ffi::webrtc_TransformableAudioFrameInterface {
+        let raw = unsafe {
+            ffi::webrtc_TransformableFrameInterface_cast_to_webrtc_TransformableAudioFrameInterface(
+                self.base.as_mut_ptr(),
+            )
+        };
+        expect_non_null(
+            raw,
+            "webrtc_TransformableFrameInterface_cast_to_webrtc_TransformableAudioFrameInterface",
+        )
+        .as_ptr()
+    }
+
+    /// 基底フレームへ戻す。
+    pub fn into_base(self) -> TransformableFrame {
+        self.base
+    }
+
+    /// このフレームに含まれる CSRC (寄与ソース) の一覧を返す。
+    ///
+    /// 返されたスライスはフレームが保持する CSRC を借用するため、`&self` の
+    /// 借用が続く間だけ利用できる。
+    pub fn contributing_sources(&self) -> &[u32] {
+        let mut data: *const u32 = std::ptr::null();
+        let mut len = 0;
+        unsafe {
+            ffi::webrtc_TransformableAudioFrameInterface_GetContributingSources(
+                self.as_audio_ptr(),
+                &mut data,
+                &mut len,
+            )
+        };
+        if len == 0 {
+            return &[];
+        }
+        assert!(
+            !data.is_null(),
+            "BUG: webrtc_TransformableAudioFrameInterface_GetContributingSources returned null"
+        );
+        unsafe { std::slice::from_raw_parts(data, len) }
+    }
+
+    /// このフレームのシーケンス番号を返す。
+    ///
+    /// 受信フレームでは受信した RTP パケットのシーケンス番号を返し、
+    /// 送信フレームでは `None` を返す。
+    pub fn sequence_number(&self) -> Option<u16> {
+        get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_TransformableAudioFrameInterface_SequenceNumber(
+                self.as_audio_ptr(),
+                has,
+                out_value,
+            )
+        })
+    }
+
+    /// このフレームの absolute capture timestamp (ミリ秒) を返す。
+    ///
+    /// タイムスタンプを持たないフレームでは `None` を返す。
+    pub fn absolute_capture_timestamp(&self) -> Option<u64> {
+        get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_TransformableAudioFrameInterface_AbsoluteCaptureTimestamp(
+                self.as_audio_ptr(),
+                has,
+                out_value,
+            )
+        })
+    }
+
+    /// このフレームの種別を返す。
+    pub fn frame_type(&self) -> TransformableAudioFrameType {
+        let value =
+            unsafe { ffi::webrtc_TransformableAudioFrameInterface_Type(self.as_audio_ptr()) };
+        TransformableAudioFrameType::from_raw(value)
+    }
+
+    /// このフレームの audio level (dBov) を返す。
+    ///
+    /// audio level を持たないフレームでは `None` を返す。
+    pub fn audio_level(&self) -> Option<u8> {
+        get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_TransformableAudioFrameInterface_AudioLevel(
+                self.as_audio_ptr(),
+                has,
+                out_value,
+            )
+        })
+    }
+
+    /// audio level を変更できるかどうかを返す。
+    pub fn can_set_audio_level(&self) -> bool {
+        unsafe {
+            ffi::webrtc_TransformableAudioFrameInterface_CanSetAudioLevel(self.as_audio_ptr()) != 0
+        }
+    }
+
+    /// audio level (dBov) を設定する。
+    ///
+    /// 127 を超える値は 127 として扱われる。`None` を指定すると audio level を
+    /// 未設定にする。
+    pub fn set_audio_level(&mut self, audio_level_dbov: Option<u8>) {
+        set_optional_scalar(audio_level_dbov, |has, value| unsafe {
+            ffi::webrtc_TransformableAudioFrameInterface_SetAudioLevel(
+                self.as_audio_mut_ptr(),
+                has,
+                value,
+            )
+        });
+    }
+}
+
+impl std::ops::Deref for TransformableAudioFrame {
+    type Target = TransformableFrame;
+
+    fn deref(&self) -> &Self::Target {
+        &self.base
+    }
+}
+
+impl std::ops::DerefMut for TransformableAudioFrame {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.base
+    }
+}
+
+impl TryFrom<TransformableFrame> for TransformableAudioFrame {
+    type Error = TransformableFrame;
+
+    fn try_from(frame: TransformableFrame) -> std::result::Result<Self, Self::Error> {
+        let mime = frame.mime_type().expect("BUG: failed to get the MIME type");
+        if mime.starts_with("audio/") {
+            Ok(TransformableAudioFrame { base: frame })
         } else {
             Err(frame)
         }

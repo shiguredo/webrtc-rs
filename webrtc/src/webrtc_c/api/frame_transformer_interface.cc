@@ -94,6 +94,14 @@ WEBRTC_DEFINE_CAST_CONST(webrtc_TransformableFrameInterface,
                          webrtc_TransformableVideoFrameInterface,
                          webrtc::TransformableFrameInterface,
                          webrtc::TransformableVideoFrameInterface);
+WEBRTC_DEFINE_CAST(webrtc_TransformableFrameInterface,
+                   webrtc_TransformableAudioFrameInterface,
+                   webrtc::TransformableFrameInterface,
+                   webrtc::TransformableAudioFrameInterface);
+WEBRTC_DEFINE_CAST_CONST(webrtc_TransformableFrameInterface,
+                         webrtc_TransformableAudioFrameInterface,
+                         webrtc::TransformableFrameInterface,
+                         webrtc::TransformableAudioFrameInterface);
 WEBRTC_DEFINE_REFCOUNTED(webrtc_TransformedFrameCallback,
                          webrtc::TransformedFrameCallback);
 WEBRTC_DEFINE_VARIANT(webrtc_RtpTimestampInfo, webrtc::RtpTimestampInfo);
@@ -349,5 +357,88 @@ WEBRTC_EXPORT void webrtc_TransformableVideoFrameInterface_SetMetadata(
       reinterpret_cast<webrtc::TransformableVideoFrameInterface*>(self);
   auto m = reinterpret_cast<const webrtc::VideoFrameMetadata*>(metadata);
   frame->SetMetadata(*m);
+}
+
+WEBRTC_EXPORT const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame =
+        static_cast<int>(
+            webrtc::TransformableAudioFrameInterface::FrameType::kEmptyFrame);
+WEBRTC_EXPORT const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameSpeech =
+        static_cast<int>(webrtc::TransformableAudioFrameInterface::FrameType::
+                             kAudioFrameSpeech);
+WEBRTC_EXPORT const int
+    webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameCN =
+        static_cast<int>(
+            webrtc::TransformableAudioFrameInterface::FrameType::kAudioFrameCN);
+
+WEBRTC_EXPORT void
+webrtc_TransformableAudioFrameInterface_GetContributingSources(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    const uint32_t** out_data,
+    size_t* out_len) {
+  auto frame =
+      reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
+  assert(out_data != nullptr);
+  assert(out_len != nullptr);
+  auto csrcs = frame->GetContributingSources();
+  *out_data = csrcs.data();
+  *out_len = csrcs.size();
+}
+
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_SequenceNumber(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint16_t* out_value) {
+  auto frame =
+      reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
+  auto value = frame->SequenceNumber();
+  webrtc_c::OptionalGet(value, out_has, out_value);
+}
+
+WEBRTC_EXPORT void
+webrtc_TransformableAudioFrameInterface_AbsoluteCaptureTimestamp(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint64_t* out_value) {
+  auto frame =
+      reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
+  auto value = frame->AbsoluteCaptureTimestamp();
+  webrtc_c::OptionalGet(value, out_has, out_value);
+}
+
+WEBRTC_EXPORT int webrtc_TransformableAudioFrameInterface_Type(
+    const struct webrtc_TransformableAudioFrameInterface* self) {
+  auto frame =
+      reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
+  return static_cast<int>(frame->Type());
+}
+
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_AudioLevel(
+    const struct webrtc_TransformableAudioFrameInterface* self,
+    int* out_has,
+    uint8_t* out_value) {
+  auto frame =
+      reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
+  auto value = frame->AudioLevel();
+  webrtc_c::OptionalGet(value, out_has, out_value);
+}
+
+WEBRTC_EXPORT int webrtc_TransformableAudioFrameInterface_CanSetAudioLevel(
+    const struct webrtc_TransformableAudioFrameInterface* self) {
+  auto frame =
+      reinterpret_cast<const webrtc::TransformableAudioFrameInterface*>(self);
+  return frame->CanSetAudioLevel() ? 1 : 0;
+}
+
+WEBRTC_EXPORT void webrtc_TransformableAudioFrameInterface_SetAudioLevel(
+    struct webrtc_TransformableAudioFrameInterface* self,
+    int has,
+    const uint8_t* audio_level_dbov) {
+  auto frame =
+      reinterpret_cast<webrtc::TransformableAudioFrameInterface*>(self);
+  std::optional<uint8_t> value;
+  webrtc_c::OptionalSet(value, has, audio_level_dbov);
+  frame->SetAudioLevel(value);
 }
 }
