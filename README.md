@@ -294,6 +294,10 @@ assert_eq!(
   - 色空間情報
 - `AudioTrackSink` / `AudioTrackSinkHandler`
   - 音声トラックシンク
+- `VoiceActivityDetectorWrapper`
+  - 10 ms の音声フレームから音声確率を計算する VAD
+- `AvailableCpuFeatures` / `get_available_cpu_features` / `no_available_cpu_features`
+  - 音声処理が利用する CPU 機能フラグ
 - `VideoSink` / `VideoSinkHandler`
   - 映像フレームシンク
 - `VideoSinkWants`

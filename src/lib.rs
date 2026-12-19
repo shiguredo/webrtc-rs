@@ -12,6 +12,7 @@ mod cxxstd;
 mod error;
 mod helper;
 mod libyuv;
+mod modules;
 mod rtc_base;
 mod util;
 
@@ -30,6 +31,7 @@ pub use libyuv::{
     i420_rotate, i420_to_nv12, mjpg_size, mjpg_to_i420, mjpg_to_nv12, nv12_copy, nv12_to_i420,
     yuy2_to_i420,
 };
+pub use modules::*;
 pub use rtc_base::{
     Buffer, BufferRef, BufferRefMut, BufferS16Ref, BufferS16RefMut, SSLCertChainRef,
     SSLCertificateRef, SSLCertificateVerifier, SSLCertificateVerifierHandler, SSLIdentity, Thread,

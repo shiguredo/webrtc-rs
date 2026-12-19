@@ -6806,3 +6806,90 @@ fn encoded_image_buffer_clone() {
         "元の EncodedImageBuffer の drop 後に clone が使えません"
     );
 }
+
+/// 指定したサンプルレート・サンプル数・周波数・振幅の正弦波を生成する。
+fn generate_sine_wave(
+    sample_rate_hz: i32,
+    samples: usize,
+    frequency_hz: f32,
+    amplitude: f32,
+) -> Vec<f32> {
+    let sample_rate_hz = sample_rate_hz as f32;
+    (0..samples)
+        .map(|i| {
+            amplitude
+                * (2.0 * std::f32::consts::PI * frequency_hz * i as f32 / sample_rate_hz).sin()
+        })
+        .collect()
+}
+
+#[test]
+fn available_cpu_features_flags() {
+    // 実行環境の CPU 機能を取得できることを確認する。
+    let features = get_available_cpu_features();
+    let _ = (features.sse2(), features.avx2(), features.neon());
+
+    // すべてのフラグを false にした値を取得できることを確認する。
+    let features = no_available_cpu_features();
+    assert!(!features.sse2(), "SSE2 フラグが設定されています");
+    assert!(!features.avx2(), "AVX2 フラグが設定されています");
+    assert!(!features.neon(), "NEON フラグが設定されています");
+}
+
+#[test]
+fn voice_activity_detector_scores_sine_wave_higher_than_silence() {
+    let cpu_features = get_available_cpu_features();
+    let mut vad = VoiceActivityDetectorWrapper::new(&cpu_features, 24000);
+
+    // 24 kHz の 10 ms モノラルフレームを無音と正弦波で用意する。
+    let silence = vec![0.0f32; 240];
+    let sine_wave = generate_sine_wave(24000, 240, 1000.0, 0.9);
+
+    let silence_probability = vad.analyze(&[&silence]);
+    let sine_wave_probability = vad.analyze(&[&sine_wave]);
+
+    // 音声確率が 0.0 以上 1.0 以下であることを確認する。
+    assert!(
+        (0.0..=1.0).contains(&silence_probability),
+        "無音フレームの音声確率が範囲外です: {silence_probability}"
+    );
+    assert!(
+        (0.0..=1.0).contains(&sine_wave_probability),
+        "正弦波フレームの音声確率が範囲外です: {sine_wave_probability}"
+    );
+
+    // 正弦波フレームの方が無音フレームより音声確率が高いことを確認する。
+    assert!(
+        sine_wave_probability > silence_probability,
+        "正弦波フレームの音声確率が無音フレーム以下です: sine_wave={sine_wave_probability}, silence={silence_probability}"
+    );
+}
+
+#[test]
+fn voice_activity_detector_supports_each_sample_rate() {
+    let cpu_features = no_available_cpu_features();
+
+    // 8 kHz / 16 kHz / 48 kHz の 10 ms フレームで生成と解析ができることを確認する。
+    for sample_rate_hz in [8000, 16000, 48000] {
+        let frame_size = (sample_rate_hz / 100) as usize;
+        let frame = generate_sine_wave(sample_rate_hz, frame_size, 1000.0, 0.5);
+        let mut vad = VoiceActivityDetectorWrapper::new(&cpu_features, sample_rate_hz);
+        let probability = vad.analyze(&[&frame]);
+        assert!(
+            (0.0..=1.0).contains(&probability),
+            "サンプルレート {sample_rate_hz} Hz の音声確率が範囲外です: {probability}"
+        );
+    }
+}
+
+#[test]
+fn voice_activity_detector_with_reset_period() {
+    let cpu_features = no_available_cpu_features();
+    let mut vad = VoiceActivityDetectorWrapper::new_with_reset_period(100, &cpu_features, 16000);
+    let frame = vec![0.0f32; 160];
+    let probability = vad.analyze(&[&frame]);
+    assert!(
+        (0.0..=1.0).contains(&probability),
+        "リセット周期を指定した VAD の音声確率が範囲外です: {probability}"
+    );
+}

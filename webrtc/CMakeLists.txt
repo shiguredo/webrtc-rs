@@ -478,6 +478,8 @@ add_library(webrtc_c
     src/webrtc_c/api/video_codecs/sdp_video_format.cc
     src/webrtc_c/api/video_codecs/video_decoder_factory.cc
     src/webrtc_c/api/video_codecs/video_encoder_factory.cc
+    src/webrtc_c/modules/audio_processing/agc2/cpu_features.cc
+    src/webrtc_c/modules/audio_processing/agc2/vad_wrapper.cc
     src/webrtc_c/modules/video_coding/codecs/h264/include/h264_globals.cc
     src/webrtc_c/modules/video_coding/codecs/interface/common_constants.cc
     src/webrtc_c/modules/video_coding/codecs/vp8/include/vp8_globals.cc

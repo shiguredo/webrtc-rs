@@ -56,6 +56,8 @@
 #include "webrtc_c/libyuv.h"
 #include "webrtc_c/api/video/adapted_video_track_source.h"
 #include "webrtc_c/media/engine/simulcast_encoder_adapter.h"
+#include "webrtc_c/modules/audio_processing/agc2/cpu_features.h"
+#include "webrtc_c/modules/audio_processing/agc2/vad_wrapper.h"
 #include "webrtc_c/modules/video_coding/codecs/h264/include/h264_globals.h"
 #include "webrtc_c/modules/video_coding/codecs/interface/common_constants.h"
 #include "webrtc_c/modules/video_coding/codecs/vp8/include/vp8_globals.h"
