@@ -2,6 +2,7 @@
 
 // IWYU pragma: begin_exports
 #include "webrtc_c/api/audio/audio_device.h"
+#include "webrtc_c/api/audio/audio_frame.h"
 #include "webrtc_c/api/audio/audio_options.h"
 #include "webrtc_c/api/audio/audio_processing.h"
 #include "webrtc_c/api/audio_codecs/audio_codec_pair_id.h"
@@ -52,7 +53,9 @@
 #include "webrtc_c/api/video_codecs/video_decoder_factory.h"
 #include "webrtc_c/api/video_codecs/video_encoder.h"
 #include "webrtc_c/api/video_codecs/video_encoder_factory.h"
+#include "webrtc_c/audio/remix_resample.h"
 #include "webrtc_c/common.h"
+#include "webrtc_c/common_audio/resampler/include/push_resampler.h"
 #include "webrtc_c/libyuv.h"
 #include "webrtc_c/api/video/adapted_video_track_source.h"
 #include "webrtc_c/media/engine/simulcast_encoder_adapter.h"

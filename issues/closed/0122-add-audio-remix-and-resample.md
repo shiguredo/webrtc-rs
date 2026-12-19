@@ -1,7 +1,7 @@
 # 音声フレームのミックスとリサンプルを行えるようにする
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-18
 - Branch: feature/add-audio-remix-and-resample
 - Polished: {YYYY-MM-DD}
 
@@ -49,3 +49,14 @@ libwebrtc の `webrtc::voe::RemixAndResample` と `webrtc::PushResampler<int16_t
 - 無音の入力を変換した場合に、出力がすべて 0 になることを確認する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[ADD]` が記載されている
+
+## 解決方法
+
+- webrtc_c に `webrtc_AudioFrame` / `webrtc_PushResamplerInt16` / `webrtc_voe_RemixAndResample` / `webrtc_voe_RemixAndResampleWithInterleavedView` を追加した
+- `webrtc_AudioFrame` に生成・破棄、`data()` / `data_view()` / `mutable_data()` / `mutable_data(samples_per_channel, num_channels)`、`samples_per_channel()` / `sample_rate_hz()` / `num_channels()`、`timestamp_` / `elapsed_time_ms_` / `ntp_time_ms_` の getter / setter を追加した
+- `data()` はポインタを返し、`InterleavedView` を返すのは `data_view()` と `mutable_data(samples_per_channel, num_channels)` なので、それぞれ C++ の宣言に合わせて写した。`InterleavedView` を返す関数は RULES に従い `out_data` / `out_size` の out パラメータで返す
+- `webrtc_AudioFrame` に `Mute()` / `muted()` / `CopyFrom()` を追加した
+- Rust に `AudioFrame` / `PushResamplerInt16` / `remix_and_resample` / `remix_and_resample_with_interleaved_view` を追加した。`AudioFrame` は `mute` / `muted` / `copy_from` と `Clone` を持つ
+- `src/tests.rs` に 48 kHz ステレオから 16 kHz モノラルへの変換、同一形式の維持、無音の維持、`PushResamplerInt16` 単体、ミュート、複製のテストを追加した
+- `CHANGES.md` の `## develop` に `[ADD]` を追加した
+- `cargo test --workspace --features source-build` は 179 件成功し、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` も成功した
