@@ -1,7 +1,7 @@
 # VoiceActivityDetectorWrapper を利用できるようにする
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-19
 - Branch: feature/add-voice-activity-detector
 - Polished: {YYYY-MM-DD}
 
@@ -42,3 +42,10 @@ libwebrtc の `webrtc::VoiceActivityDetectorWrapper` (`modules/audio_processing/
 - 8 kHz / 16 kHz / 48 kHz の 10 ms フレームでも生成と解析ができることを確認する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[ADD]` が記載されている
+
+## 解決方法
+
+- webrtc_c に `webrtc_AvailableCpuFeatures` と `webrtc_VoiceActivityDetectorWrapper` を追加した
+- Rust に `AvailableCpuFeatures`、`get_available_cpu_features()`、`no_available_cpu_features()`、`VoiceActivityDetectorWrapper` を追加した
+- `src/tests.rs` に無音と正弦波の音声確率の比較、8 kHz / 16 kHz / 48 kHz での生成と解析、リセット周期の指定、CPU 機能フラグの取得のテストを追加した
+- `CHANGES.md` の `## develop` に `[ADD]` を追加し、README の対応 API に追記した

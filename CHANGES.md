@@ -16,6 +16,11 @@
   - `AudioFrame` にミュート状態の取得と設定、`copy_from` と `Clone` を追加する
   - webrtc_c に `webrtc_AudioFrame` / `webrtc_PushResamplerInt16` / `webrtc_voe_RemixAndResample` を追加する
   - @melpon
+- [ADD] `VoiceActivityDetectorWrapper` と `AvailableCpuFeatures` を追加する
+  - 10 ms の音声フレームから音声確率を計算する VAD を利用できるようにする
+  - 実行環境で利用可能な CPU 機能を取得し、VAD の生成時に指定できるようにする
+  - webrtc_c に `webrtc_VoiceActivityDetectorWrapper` と `webrtc_AvailableCpuFeatures` を追加する
+  - @melpon
 
 ## 0.160.0
 
