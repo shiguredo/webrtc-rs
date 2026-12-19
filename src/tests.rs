@@ -22,6 +22,31 @@ impl VideoEncoderHandler for NoopHandler {}
 impl VideoDecoderHandler for NoopHandler {}
 impl AudioTransportHandler for NoopHandler {}
 
+/// テスト中 Winsock の初期化を維持するためのガード。
+struct WinsockGuard {
+    /// Windows での Winsock の初期化。
+    #[cfg(windows)]
+    _initializer: WinsockInitializer,
+}
+
+/// libwebrtc がソケットを使えるよう、Windows では Winsock を初期化する。
+///
+/// Windows 以外では何もしない。返り値は破棄されるまで Winsock の初期化を維持する。
+fn initialize_winsock() -> WinsockGuard {
+    #[cfg(windows)]
+    {
+        let mut initializer = WinsockInitializer::new();
+        assert_eq!(initializer.error(), 0, "WSAStartup に失敗しました");
+        WinsockGuard {
+            _initializer: initializer,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        WinsockGuard {}
+    }
+}
+
 /// テスト用の Dummy の ADM を生成する。
 ///
 /// 返り値のメソッドは `thread` 上で実行される。
@@ -3423,6 +3448,9 @@ fn rtp_sender_get_set_parameters() {
 
 #[test]
 fn rtp_and_peer_connection_refcounted_wrappers_clone() {
+    // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
+    let _winsock = initialize_winsock();
+
     // Offer の生成完了を待つための処理。
     struct OfferHandler {
         tx: mpsc::Sender<Result<String>>,
@@ -3738,6 +3766,9 @@ fn peer_connection_create_and_transceiver() {
 
 #[test]
 fn rtp_receiver_stream_ids() {
+    // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
+    let _winsock = initialize_winsock();
+
     // 受信側の on_track で渡される送受信器から、送信側が付けた Stream ID 群が返ることを確認する。
     struct TrackHandler {
         tx: mpsc::Sender<Vec<String>>,
@@ -3965,6 +3996,9 @@ fn signaling_state_from_int_and_to_int() {
 
 #[test]
 fn signaling_state_change_is_observed() {
+    // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
+    let _winsock = initialize_winsock();
+
     // SignalingState の変化が observer へ届くことを確認する。
     struct SignalingHandler {
         tx: mpsc::Sender<SignalingState>,
@@ -4211,6 +4245,9 @@ fn media_stream_track_state() {
 
 #[test]
 fn peer_connection_lookup_dtls_transport() {
+    // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
+    let _winsock = initialize_winsock();
+
     // offer の生成完了を待つための処理。
     struct OfferHandler {
         tx: mpsc::Sender<Result<String>>,
@@ -6016,6 +6053,9 @@ fn audio_frame_type_from_raw() {
 
 #[test]
 fn audio_frame_transformer_receives_audio_frames() {
+    // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
+    let _winsock = initialize_winsock();
+
     // ローカルの 2 つの PeerConnection を接続し、音声トラックに FrameTransformer を設定して、
     // 送信側と受信側の両方で音声フレームを受け取れることを確認する。
     //

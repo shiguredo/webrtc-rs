@@ -30,6 +30,10 @@
   - @melpon
 - [ADD] webrtc_c に `webrtc_TransformableFrameInterface_Direction` の typedef と定数を追加する
   - @melpon
+- [ADD] `WinsockInitializer` を追加する
+  - Windows で libwebrtc がソケットを使う前に Winsock を初期化できるようにする
+  - webrtc_c に `webrtc_WinsockInitializer` を追加する
+  - @melpon
 
 ## 0.160.0
 
