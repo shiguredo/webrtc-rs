@@ -10,6 +10,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod helpers;
+use helpers::{
+    create_answer, create_offer, set_local_description, set_remote_description,
+    with_connected_audio_peers,
+};
+
 struct NoopHandler;
 
 impl AudioDeviceModuleHandler for NoopHandler {}
@@ -3451,32 +3457,6 @@ fn rtp_and_peer_connection_refcounted_wrappers_clone() {
     // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
     let _winsock = initialize_winsock();
 
-    // Offer の生成完了を待つための処理。
-    struct OfferHandler {
-        tx: mpsc::Sender<Result<String>>,
-    }
-
-    impl CreateSessionDescriptionObserverHandler for OfferHandler {
-        fn on_success(&mut self, desc: SessionDescription) {
-            let _ = self.tx.send(desc.to_string());
-        }
-
-        fn on_failure(&mut self, err: RtcError) {
-            let _ = self.tx.send(Err(err.into()));
-        }
-    }
-
-    // local description の設定完了を待つための処理。
-    struct SetLocalDescriptionHandler {
-        tx: mpsc::Sender<bool>,
-    }
-
-    impl SetLocalDescriptionObserverHandler for SetLocalDescriptionHandler {
-        fn on_set_local_description_complete(&mut self, error: RtcError) {
-            let _ = self.tx.send(error.ok());
-        }
-    }
-
     // Factory と ConnectionContext を組み立てる。
     let dec_audio = AudioDecoderFactory::builtin();
     let enc_audio = AudioEncoderFactory::builtin();
@@ -3655,29 +3635,8 @@ fn rtp_and_peer_connection_refcounted_wrappers_clone() {
     );
 
     // DtlsTransport の clone。offer を設定して transport を生成してから mid で取得する。
-    let opts = PeerConnectionOfferAnswerOptions::new();
-    let (offer_tx, offer_rx) = mpsc::channel::<Result<String>>();
-    let mut offer_observer =
-        CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferHandler { tx: offer_tx }));
-    pc_clone.create_offer(&mut offer_observer, &opts);
-    let sdp = offer_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("createOffer がタイムアウトしました")
-        .expect("createOffer が失敗しました");
-    let (local_tx, local_rx) = mpsc::channel::<bool>();
-    let local_observer =
-        SetLocalDescriptionObserver::new_with_handler(Box::new(SetLocalDescriptionHandler {
-            tx: local_tx,
-        }));
-    let local_description =
-        SessionDescription::new(SdpType::Offer, &sdp).expect("Offer の組み立てに失敗しました");
-    pc_clone.set_local_description(local_description, &local_observer);
-    assert!(
-        local_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setLocalDescription がタイムアウトしました"),
-        "setLocalDescription が失敗しました"
-    );
+    let sdp = create_offer(&pc_clone);
+    set_local_description(&pc_clone, SdpType::Offer, &sdp);
     let dtls_transport = pc_clone
         .lookup_dtls_transport_by_mid("0")
         .expect("DtlsTransport の取得に失敗しました");
@@ -3718,8 +3677,6 @@ fn rtp_and_peer_connection_refcounted_wrappers_clone() {
     drop(send_track);
     drop(vts);
     drop(source);
-    drop(local_observer);
-    drop(offer_observer);
     drop(context_clone);
     drop(pc_clone);
     drop(observer);
@@ -3785,38 +3742,6 @@ fn rtp_receiver_stream_ids() {
         }
     }
 
-    // Offer 生成の完了を待つための処理。
-    struct OfferHandler {
-        tx: mpsc::Sender<Result<String>>,
-    }
-
-    impl CreateSessionDescriptionObserverHandler for OfferHandler {
-        fn on_success(&mut self, desc: SessionDescription) {
-            let _ = self.tx.send(desc.to_string());
-        }
-
-        fn on_failure(&mut self, err: RtcError) {
-            let _ = self.tx.send(Err(err.into()));
-        }
-    }
-
-    // Offer / Answer の設定完了を待つための処理。
-    struct SetDescriptionHandler {
-        tx: mpsc::Sender<bool>,
-    }
-
-    impl SetLocalDescriptionObserverHandler for SetDescriptionHandler {
-        fn on_set_local_description_complete(&mut self, error: RtcError) {
-            let _ = self.tx.send(error.ok());
-        }
-    }
-
-    impl SetRemoteDescriptionObserverHandler for SetDescriptionHandler {
-        fn on_set_remote_description_complete(&mut self, error: RtcError) {
-            let _ = self.tx.send(error.ok());
-        }
-    }
-
     // Factory を組み立てる。
     let dec_audio = AudioDecoderFactory::builtin();
     let enc_audio = AudioEncoderFactory::builtin();
@@ -3873,49 +3798,13 @@ fn rtp_receiver_stream_ids() {
     let answer_pc = PeerConnection::create(&factory, &pc_config, answer_deps)
         .expect("PeerConnection の生成に失敗しました");
 
-    // 送信側で Offer を生成する。
-    let opts = PeerConnectionOfferAnswerOptions::new();
-    let (offer_tx, offer_rx) = mpsc::channel::<Result<String>>();
-    let mut offer_obs =
-        CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferHandler { tx: offer_tx }));
-    offer_pc.create_offer(&mut offer_obs, &opts);
-    let sdp = offer_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("createOffer がタイムアウトしました")
-        .expect("createOffer が失敗しました");
-
-    // 送信側に Offer を設定する。
-    let (local_tx, local_rx) = mpsc::channel::<bool>();
-    let local_obs =
-        SetLocalDescriptionObserver::new_with_handler(Box::new(SetDescriptionHandler {
-            tx: local_tx,
-        }));
-    let local_desc =
-        SessionDescription::new(SdpType::Offer, &sdp).expect("Offer の組み立てに失敗しました");
-    offer_pc.set_local_description(local_desc, &local_obs);
-    assert!(
-        local_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setLocalDescription がタイムアウトしました"),
-        "setLocalDescription が失敗しました"
-    );
+    // 送信側で Offer を生成して設定する。
+    let sdp = create_offer(&offer_pc);
+    set_local_description(&offer_pc, SdpType::Offer, &sdp);
 
     // 受信側に Offer を設定し、on_track で届く 2 件の Stream ID 群を確認する。
     // 到達順は問わないため、両方受け取ってから並べ替えて比較する。
-    let (remote_tx, remote_rx) = mpsc::channel::<bool>();
-    let remote_obs =
-        SetRemoteDescriptionObserver::new_with_handler(Box::new(SetDescriptionHandler {
-            tx: remote_tx,
-        }));
-    let remote_desc =
-        SessionDescription::new(SdpType::Offer, &sdp).expect("Offer の組み立てに失敗しました");
-    answer_pc.set_remote_description(remote_desc, &remote_obs);
-    assert!(
-        remote_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setRemoteDescription がタイムアウトしました"),
-        "setRemoteDescription が失敗しました"
-    );
+    set_remote_description(&answer_pc, SdpType::Offer, &sdp);
     let mut received = Vec::new();
     for _ in 0..2 {
         received.push(
@@ -3930,9 +3819,6 @@ fn rtp_receiver_stream_ids() {
         vec![Vec::<String>::new(), vec!["loopback-stream".to_string()]]
     );
 
-    drop(offer_obs);
-    drop(local_obs);
-    drop(remote_obs);
     drop(offer_pc);
     drop(answer_pc);
     drop(empty_stream_track);
@@ -4010,38 +3896,6 @@ fn signaling_state_change_is_observed() {
         }
     }
 
-    // Offer / Answer 生成の完了を待つための処理。
-    struct OfferAnswerHandler {
-        tx: mpsc::Sender<Result<String>>,
-    }
-
-    impl CreateSessionDescriptionObserverHandler for OfferAnswerHandler {
-        fn on_success(&mut self, desc: SessionDescription) {
-            let _ = self.tx.send(desc.to_string());
-        }
-
-        fn on_failure(&mut self, err: RtcError) {
-            let _ = self.tx.send(Err(err.into()));
-        }
-    }
-
-    // Offer / Answer の設定完了を待つための処理。
-    struct SetDescriptionHandler {
-        tx: mpsc::Sender<bool>,
-    }
-
-    impl SetLocalDescriptionObserverHandler for SetDescriptionHandler {
-        fn on_set_local_description_complete(&mut self, error: RtcError) {
-            let _ = self.tx.send(error.ok());
-        }
-    }
-
-    impl SetRemoteDescriptionObserverHandler for SetDescriptionHandler {
-        fn on_set_remote_description_complete(&mut self, error: RtcError) {
-            let _ = self.tx.send(error.ok());
-        }
-    }
-
     // Factory を組み立てる。
     let dec_audio = AudioDecoderFactory::builtin();
     let enc_audio = AudioEncoderFactory::builtin();
@@ -4079,32 +3933,8 @@ fn signaling_state_change_is_observed() {
         .expect("PeerConnection の生成に失敗しました");
 
     // 送信側で Offer を生成して設定し、HaveLocalOffer になることを確認する。
-    let opts = PeerConnectionOfferAnswerOptions::new();
-    let (offer_desc_tx, offer_desc_rx) = mpsc::channel::<Result<String>>();
-    let mut offer_desc_obs =
-        CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferAnswerHandler {
-            tx: offer_desc_tx,
-        }));
-    offer_pc.create_offer(&mut offer_desc_obs, &opts);
-    let sdp = offer_desc_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("createOffer がタイムアウトしました")
-        .expect("createOffer が失敗しました");
-
-    let (local_tx, local_rx) = mpsc::channel::<bool>();
-    let local_obs =
-        SetLocalDescriptionObserver::new_with_handler(Box::new(SetDescriptionHandler {
-            tx: local_tx,
-        }));
-    let local_desc =
-        SessionDescription::new(SdpType::Offer, &sdp).expect("Offer の組み立てに失敗しました");
-    offer_pc.set_local_description(local_desc, &local_obs);
-    assert!(
-        local_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setLocalDescription がタイムアウトしました"),
-        "setLocalDescription が失敗しました"
-    );
+    let sdp = create_offer(&offer_pc);
+    set_local_description(&offer_pc, SdpType::Offer, &sdp);
     assert_eq!(
         offer_rx
             .recv_timeout(Duration::from_secs(10))
@@ -4114,20 +3944,7 @@ fn signaling_state_change_is_observed() {
     );
 
     // 受信側に Offer を設定し、HaveRemoteOffer になることを確認する。
-    let (remote_tx, remote_rx) = mpsc::channel::<bool>();
-    let remote_obs =
-        SetRemoteDescriptionObserver::new_with_handler(Box::new(SetDescriptionHandler {
-            tx: remote_tx,
-        }));
-    let remote_desc =
-        SessionDescription::new(SdpType::Offer, &sdp).expect("Offer の組み立てに失敗しました");
-    answer_pc.set_remote_description(remote_desc, &remote_obs);
-    assert!(
-        remote_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setRemoteDescription がタイムアウトしました"),
-        "setRemoteDescription が失敗しました"
-    );
+    set_remote_description(&answer_pc, SdpType::Offer, &sdp);
     assert_eq!(
         answer_rx
             .recv_timeout(Duration::from_secs(10))
@@ -4137,31 +3954,8 @@ fn signaling_state_change_is_observed() {
     );
 
     // 受信側で Answer を生成して設定し、Stable に戻ることを確認する。
-    let (answer_desc_tx, answer_desc_rx) = mpsc::channel::<Result<String>>();
-    let mut answer_desc_obs =
-        CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferAnswerHandler {
-            tx: answer_desc_tx,
-        }));
-    answer_pc.create_answer(&mut answer_desc_obs, &opts);
-    let answer_sdp = answer_desc_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("createAnswer がタイムアウトしました")
-        .expect("createAnswer が失敗しました");
-
-    let (answer_local_tx, answer_local_rx) = mpsc::channel::<bool>();
-    let answer_local_obs =
-        SetLocalDescriptionObserver::new_with_handler(Box::new(SetDescriptionHandler {
-            tx: answer_local_tx,
-        }));
-    let answer_local_desc = SessionDescription::new(SdpType::Answer, &answer_sdp)
-        .expect("Answer の組み立てに失敗しました");
-    answer_pc.set_local_description(answer_local_desc, &answer_local_obs);
-    assert!(
-        answer_local_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setLocalDescription がタイムアウトしました"),
-        "setLocalDescription が失敗しました"
-    );
+    let answer_sdp = create_answer(&answer_pc);
+    set_local_description(&answer_pc, SdpType::Answer, &answer_sdp);
     assert_eq!(
         answer_rx
             .recv_timeout(Duration::from_secs(10))
@@ -4170,11 +3964,6 @@ fn signaling_state_change_is_observed() {
         "setLocalDescription(answer) 後の SignalingState が Stable ではありません"
     );
 
-    drop(answer_local_obs);
-    drop(answer_desc_obs);
-    drop(remote_obs);
-    drop(local_obs);
-    drop(offer_desc_obs);
     drop(answer_pc);
     drop(offer_pc);
     drop(factory);
@@ -4248,32 +4037,6 @@ fn peer_connection_lookup_dtls_transport() {
     // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
     let _winsock = initialize_winsock();
 
-    // offer の生成完了を待つための処理。
-    struct OfferHandler {
-        tx: mpsc::Sender<Result<String>>,
-    }
-
-    impl CreateSessionDescriptionObserverHandler for OfferHandler {
-        fn on_success(&mut self, desc: SessionDescription) {
-            let _ = self.tx.send(desc.to_string());
-        }
-
-        fn on_failure(&mut self, err: RtcError) {
-            let _ = self.tx.send(Err(err.into()));
-        }
-    }
-
-    // local description の設定完了を待つための処理。
-    struct SetLocalDescriptionHandler {
-        tx: mpsc::Sender<bool>,
-    }
-
-    impl SetLocalDescriptionObserverHandler for SetLocalDescriptionHandler {
-        fn on_set_local_description_complete(&mut self, error: RtcError) {
-            let _ = self.tx.send(error.ok());
-        }
-    }
-
     let dec = AudioDecoderFactory::builtin();
     let enc = AudioEncoderFactory::builtin();
     let apb = AudioProcessingBuilder::new_builtin();
@@ -4303,29 +4066,8 @@ fn peer_connection_lookup_dtls_transport() {
         .expect("transceiver の追加に失敗しました");
 
     // local description を設定しないと transport が生成されないため、offer を設定する。
-    let opts = PeerConnectionOfferAnswerOptions::new();
-    let (offer_tx, offer_rx) = mpsc::channel::<Result<String>>();
-    let mut offer_observer =
-        CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferHandler { tx: offer_tx }));
-    pc.create_offer(&mut offer_observer, &opts);
-    let sdp = offer_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("createOffer がタイムアウトしました")
-        .expect("createOffer が失敗しました");
-    let (local_tx, local_rx) = mpsc::channel::<bool>();
-    let local_observer =
-        SetLocalDescriptionObserver::new_with_handler(Box::new(SetLocalDescriptionHandler {
-            tx: local_tx,
-        }));
-    let local_description =
-        SessionDescription::new(SdpType::Offer, &sdp).expect("Offer の組み立てに失敗しました");
-    pc.set_local_description(local_description, &local_observer);
-    assert!(
-        local_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("setLocalDescription がタイムアウトしました"),
-        "setLocalDescription が失敗しました"
-    );
+    let sdp = create_offer(&pc);
+    set_local_description(&pc, SdpType::Offer, &sdp);
 
     let dtls_transport = pc
         .lookup_dtls_transport_by_mid("0")
@@ -4540,21 +4282,6 @@ fn create_and_set_local_description_observers() {
 
 #[test]
 fn always_negotiate_data_channels_adds_data_section() {
-    struct OfferHandler {
-        tx: mpsc::Sender<Result<String>>,
-    }
-
-    impl CreateSessionDescriptionObserverHandler for OfferHandler {
-        fn on_success(&mut self, desc: SessionDescription) {
-            let sdp = desc.to_string();
-            let _ = self.tx.send(sdp);
-        }
-
-        fn on_failure(&mut self, err: RtcError) {
-            let _ = self.tx.send(Err(err.into()));
-        }
-    }
-
     fn create_offer_sdp(
         factory: &PeerConnectionFactory,
         config: &PeerConnectionRtcConfiguration,
@@ -4564,17 +4291,7 @@ fn always_negotiate_data_channels_adds_data_section() {
         let pc = PeerConnection::create(factory, config, pc_deps)
             .expect("PeerConnection の生成に失敗しました");
 
-        let opts = PeerConnectionOfferAnswerOptions::new();
-        let (tx, rx) = mpsc::channel::<Result<String>>();
-        let mut obs =
-            CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferHandler { tx }));
-        pc.create_offer(&mut obs, &opts);
-        let sdp = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("createOffer がタイムアウトしました")
-            .expect("createOffer が失敗しました");
-
-        drop(obs);
+        let sdp = create_offer(&pc);
         drop(pc);
         sdp
     }
@@ -4622,21 +4339,6 @@ fn always_negotiate_data_channels_adds_data_section() {
 // PeerConnection の offer SDP 生成まで届くことを確認する。
 #[test]
 fn field_trials_reach_offer_sdp() {
-    struct OfferHandler {
-        tx: mpsc::Sender<Result<String>>,
-    }
-
-    impl CreateSessionDescriptionObserverHandler for OfferHandler {
-        fn on_success(&mut self, desc: SessionDescription) {
-            let sdp = desc.to_string();
-            let _ = self.tx.send(sdp);
-        }
-
-        fn on_failure(&mut self, err: RtcError) {
-            let _ = self.tx.send(Err(err.into()));
-        }
-    }
-
     // 音声の m= セクションが含まれる offer SDP を生成する。
     // コーデックが並ばないと a=rtcp-fb が出力されないため、音声のエンコーダー /
     // デコーダーファクトリを設定しておく。
@@ -4667,14 +4369,7 @@ fn field_trials_reach_offer_sdp() {
         pc.add_transceiver(MediaType::Audio, &init)
             .expect("AddTransceiver に失敗しました");
 
-        let opts = PeerConnectionOfferAnswerOptions::new();
-        let (tx, rx) = mpsc::channel::<Result<String>>();
-        let mut obs =
-            CreateSessionDescriptionObserver::new_with_handler(Box::new(OfferHandler { tx }));
-        pc.create_offer(&mut obs, &opts);
-        rx.recv_timeout(Duration::from_secs(5))
-            .expect("createOffer がタイムアウトしました")
-            .expect("createOffer が失敗しました")
+        create_offer(&pc)
     }
 
     // RFC 8888 の輻輳制御フィードバックを offer するフィールドトライアルを有効にする
@@ -5976,8 +5671,8 @@ fn frame_transformer_create_and_drop() {
     struct TransformHandler;
 
     impl FrameTransformerHandler for TransformHandler {
-        fn transform(&self, frame: TransformableFrame) -> Option<TransformableFrame> {
-            Some(frame)
+        fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery) {
+            delivery.send(frame);
         }
     }
 
@@ -5994,10 +5689,10 @@ fn frame_transformer_accepts_send_only_handler() {
     }
 
     impl FrameTransformerHandler for SendOnlyHandler {
-        fn transform(&self, frame: TransformableFrame) -> Option<TransformableFrame> {
+        fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery) {
             // `Cell` は `Sync` でないため、このハンドラは `Send` のみを満たす。
             self.count.set(self.count.get() + 1);
-            Some(frame)
+            delivery.send(frame);
         }
     }
 
@@ -6121,11 +5816,14 @@ fn audio_frame_transformer_receives_audio_frames() {
     }
 
     impl FrameTransformerHandler for AudioFrameTransformHandler {
-        fn transform(&self, frame: TransformableFrame) -> Option<TransformableFrame> {
+        fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery) {
             // 音声フレームとして扱えないフレームは変換せずにそのまま流す。
             let mut frame = match TransformableAudioFrame::try_from(frame) {
                 Ok(frame) => frame,
-                Err(frame) => return Some(frame),
+                Err(frame) => {
+                    delivery.send(frame);
+                    return;
+                }
             };
             let observation = AudioFrameObservation {
                 ssrc: frame.ssrc(),
@@ -6146,330 +5844,7 @@ fn audio_frame_transformer_receives_audio_frames() {
             {
                 frame.set_audio_level(Some(audio_level));
             }
-            Some(frame.into_base())
-        }
-    }
-
-    /// PCM を注入する専用スレッド。
-    ///
-    /// 破棄時に注入を止めてスレッドを join する。AudioTransport は ADM より先に破棄され得るため、
-    /// join が完了した後に transport を呼び出さないことが重要である。
-    struct AudioFeeder {
-        /// 注入スレッドを止めるためのフラグ。
-        stop: Arc<AtomicBool>,
-        /// 注入スレッドのハンドル。
-        handle: Option<std::thread::JoinHandle<()>>,
-    }
-
-    impl AudioFeeder {
-        /// PCM の注入を開始する。
-        fn start(transport: Arc<Mutex<Option<AudioTransportPtr>>>) -> Self {
-            let stop = Arc::new(AtomicBool::new(false));
-            let stop_for_thread = Arc::clone(&stop);
-            let handle = std::thread::spawn(move || {
-                // 10 ms 分の 48 kHz モノラル 16 bit PCM を実時間に合わせて注入する。
-                let mut samples = [0i16; 480];
-                let mut sample_index = 0u64;
-                let mut next_frame_time = Instant::now();
-                while !stop_for_thread.load(Ordering::Relaxed) {
-                    // 440 Hz のサイン波を生成する。
-                    for sample in samples.iter_mut() {
-                        let angle = (sample_index as f64) * 440.0 * std::f64::consts::TAU / 48000.0;
-                        *sample = (angle.sin() * 3000.0) as i16;
-                        sample_index += 1;
-                    }
-                    let estimated_capture_time_ns = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |elapsed| elapsed.as_nanos() as i64);
-                    // transport は録音開始前に登録され、録音停止時に None に戻る。
-                    // ロックはこの行で解放されるため、FFI 呼び出しの間は保持しない。
-                    let transport = *transport.lock().expect("transport のロックに失敗しました");
-                    if let Some(transport) = transport {
-                        let mut new_mic_level = 0;
-                        // Safety: samples は 480 サンプル分の有効なメモリを指し、
-                        // new_mic_level はこの呼び出しの間だけ書き込み先として渡す。
-                        unsafe {
-                            transport.recorded_data_is_available(
-                                samples.as_ptr() as *const u8,
-                                samples.len(),
-                                2,
-                                1,
-                                48000,
-                                0,
-                                0,
-                                0,
-                                false,
-                                &mut new_mic_level,
-                                Some(estimated_capture_time_ns),
-                            );
-                        }
-                    }
-                    // 実時間に合わせて 10 ms 待つ。
-                    next_frame_time += Duration::from_millis(10);
-                    let now = Instant::now();
-                    if next_frame_time > now {
-                        std::thread::sleep(next_frame_time - now);
-                    } else {
-                        // 注入が追いつかない場合でも待ち時間を溜めずに次のフレームへ進む。
-                        next_frame_time = now;
-                    }
-                }
-            });
-            Self {
-                stop,
-                handle: Some(handle),
-            }
-        }
-    }
-
-    impl Drop for AudioFeeder {
-        fn drop(&mut self) {
-            self.stop.store(true, Ordering::Relaxed);
-            if let Some(handle) = self.handle.take() {
-                let _ = handle.join();
-            }
-        }
-    }
-
-    /// テスト用の PCM 入力を持つ ADM ハンドラ。
-    struct PcmAudioDeviceModuleHandler {
-        /// libwebrtc が登録した AudioTransport。録音開始前に登録される。
-        transport: Arc<Mutex<Option<AudioTransportPtr>>>,
-        /// playout が開始されているかどうか。
-        playing: bool,
-        /// PCM を注入するスレッド。録音中だけ保持する。
-        feeder: Option<AudioFeeder>,
-    }
-
-    impl AudioDeviceModuleHandler for PcmAudioDeviceModuleHandler {
-        fn register_audio_callback(&mut self, audio_transport: Option<AudioTransportPtr>) -> i32 {
-            *self
-                .transport
-                .lock()
-                .expect("transport のロックに失敗しました") = audio_transport;
-            0
-        }
-
-        fn init(&mut self) -> i32 {
-            0
-        }
-
-        fn initialized(&self) -> bool {
-            true
-        }
-
-        // 受信音声は再生しないが、libwebrtc が playout を開始できるよう成功を返す。
-        fn playout_is_available(&mut self, available: &mut bool) -> i32 {
-            *available = true;
-            0
-        }
-
-        fn init_playout(&mut self) -> i32 {
-            0
-        }
-
-        fn playout_is_initialized(&self) -> bool {
-            true
-        }
-
-        fn start_playout(&mut self) -> i32 {
-            self.playing = true;
-            0
-        }
-
-        fn stop_playout(&mut self) -> i32 {
-            self.playing = false;
-            0
-        }
-
-        fn playing(&self) -> bool {
-            self.playing
-        }
-
-        fn recording_is_available(&mut self, available: &mut bool) -> i32 {
-            *available = true;
-            0
-        }
-
-        fn init_recording(&mut self) -> i32 {
-            0
-        }
-
-        fn recording_is_initialized(&self) -> bool {
-            true
-        }
-
-        fn start_recording(&mut self) -> i32 {
-            if self.feeder.is_none() {
-                self.feeder = Some(AudioFeeder::start(Arc::clone(&self.transport)));
-            }
-            0
-        }
-
-        fn stop_recording(&mut self) -> i32 {
-            // AudioTransport が破棄される前に注入スレッドを止める。
-            self.feeder = None;
-            0
-        }
-
-        fn recording(&self) -> bool {
-            self.feeder.is_some()
-        }
-    }
-
-    /// observer が受け取った ICE candidate の情報。
-    struct IceCandidateInfo {
-        /// SDP のメディア識別子。取得できなかった場合はエラー。
-        sdp_mid: Result<String>,
-        /// SDP のメディア行番号。
-        sdp_mline_index: i32,
-        /// candidate 文字列。取得できなかった場合はエラー。
-        candidate: Result<String>,
-    }
-
-    /// ICE candidate と接続状態をテスト本体へ渡す observer。
-    struct ConnectionObserver {
-        /// ICE candidate の送り先。
-        candidates: mpsc::Sender<IceCandidateInfo>,
-        /// 接続状態の送り先。
-        states: mpsc::Sender<PeerConnectionState>,
-        /// 受信トラックの receiver の送り先。送信側の observer は `None`。
-        receiver: Option<mpsc::Sender<RtpReceiver>>,
-    }
-
-    impl PeerConnectionObserverHandler for ConnectionObserver {
-        fn on_connection_change(&mut self, new_state: PeerConnectionState) {
-            let _ = self.states.send(new_state);
-        }
-
-        fn on_ice_candidate(&mut self, candidate: IceCandidateRef<'_>) {
-            let _ = self.candidates.send(IceCandidateInfo {
-                sdp_mid: candidate.sdp_mid(),
-                sdp_mline_index: candidate.sdp_mline_index(),
-                candidate: candidate.to_string(),
-            });
-        }
-
-        fn on_track(&mut self, transceiver: RtpTransceiver) {
-            if let Some(receiver) = &self.receiver {
-                let _ = receiver.send(transceiver.receiver());
-            }
-        }
-    }
-
-    /// Offer を生成して SDP を返す。
-    fn create_offer(pc: &PeerConnection) -> String {
-        struct Handler {
-            tx: mpsc::Sender<Result<String>>,
-        }
-
-        impl CreateSessionDescriptionObserverHandler for Handler {
-            fn on_success(&mut self, desc: SessionDescription) {
-                let _ = self.tx.send(desc.to_string());
-            }
-
-            fn on_failure(&mut self, err: RtcError) {
-                let _ = self.tx.send(Err(err.into()));
-            }
-        }
-
-        let (tx, rx) = mpsc::channel();
-        let mut observer =
-            CreateSessionDescriptionObserver::new_with_handler(Box::new(Handler { tx }));
-        let options = PeerConnectionOfferAnswerOptions::new();
-        pc.create_offer(&mut observer, &options);
-        rx.recv_timeout(Duration::from_secs(10))
-            .expect("createOffer がタイムアウトしました")
-            .expect("createOffer が失敗しました")
-    }
-
-    /// Answer を生成して SDP を返す。
-    fn create_answer(pc: &PeerConnection) -> String {
-        struct Handler {
-            tx: mpsc::Sender<Result<String>>,
-        }
-
-        impl CreateSessionDescriptionObserverHandler for Handler {
-            fn on_success(&mut self, desc: SessionDescription) {
-                let _ = self.tx.send(desc.to_string());
-            }
-
-            fn on_failure(&mut self, err: RtcError) {
-                let _ = self.tx.send(Err(err.into()));
-            }
-        }
-
-        let (tx, rx) = mpsc::channel();
-        let mut observer =
-            CreateSessionDescriptionObserver::new_with_handler(Box::new(Handler { tx }));
-        let options = PeerConnectionOfferAnswerOptions::new();
-        pc.create_answer(&mut observer, &options);
-        rx.recv_timeout(Duration::from_secs(10))
-            .expect("createAnswer がタイムアウトしました")
-            .expect("createAnswer が失敗しました")
-    }
-
-    /// Local Description を設定し、完了を待つ。
-    fn set_local_description(pc: &PeerConnection, sdp_type: SdpType, sdp: &str) {
-        struct Handler {
-            tx: mpsc::Sender<bool>,
-        }
-
-        impl SetLocalDescriptionObserverHandler for Handler {
-            fn on_set_local_description_complete(&mut self, error: RtcError) {
-                let _ = self.tx.send(error.ok());
-            }
-        }
-
-        let (tx, rx) = mpsc::channel();
-        let observer = SetLocalDescriptionObserver::new_with_handler(Box::new(Handler { tx }));
-        let description = SessionDescription::new(sdp_type, sdp)
-            .expect("SessionDescription の生成に失敗しました");
-        pc.set_local_description(description, &observer);
-        assert!(
-            rx.recv_timeout(Duration::from_secs(10))
-                .expect("setLocalDescription がタイムアウトしました"),
-            "setLocalDescription が失敗しました"
-        );
-    }
-
-    /// Remote Description を設定し、完了を待つ。
-    fn set_remote_description(pc: &PeerConnection, sdp_type: SdpType, sdp: &str) {
-        struct Handler {
-            tx: mpsc::Sender<bool>,
-        }
-
-        impl SetRemoteDescriptionObserverHandler for Handler {
-            fn on_set_remote_description_complete(&mut self, error: RtcError) {
-                let _ = self.tx.send(error.ok());
-            }
-        }
-
-        let (tx, rx) = mpsc::channel();
-        let observer = SetRemoteDescriptionObserver::new_with_handler(Box::new(Handler { tx }));
-        let description = SessionDescription::new(sdp_type, sdp)
-            .expect("SessionDescription の生成に失敗しました");
-        pc.set_remote_description(description, &observer);
-        assert!(
-            rx.recv_timeout(Duration::from_secs(10))
-                .expect("setRemoteDescription がタイムアウトしました"),
-            "setRemoteDescription が失敗しました"
-        );
-    }
-
-    /// 受け取った ICE candidate を相手側の PeerConnection へ登録する。
-    fn add_candidates(pc: &PeerConnection, rx: &mpsc::Receiver<IceCandidateInfo>) {
-        while let Ok(info) = rx.try_recv() {
-            let sdp_mid = info
-                .sdp_mid
-                .expect("ICE candidate の sdp_mid の取得に失敗しました");
-            let candidate_string = info
-                .candidate
-                .expect("ICE candidate の文字列の取得に失敗しました");
-            let candidate = IceCandidate::new(&sdp_mid, info.sdp_mline_index, &candidate_string)
-                .expect("IceCandidate の生成に失敗しました");
-            pc.add_ice_candidate(&candidate)
-                .expect("ICE candidate の追加に失敗しました");
+            delivery.send(frame.into_base());
         }
     }
 
@@ -6493,274 +5868,304 @@ fn audio_frame_transformer_receives_audio_frames() {
         observations
     }
 
-    // 音声フレームの観測結果をテスト本体へ渡すチャネル。
-    let (sender_observations_tx, sender_observations_rx) = mpsc::channel::<AudioFrameObservation>();
-    let (receiver_observations_tx, receiver_observations_rx) =
-        mpsc::channel::<AudioFrameObservation>();
-    let sender_transformer =
-        FrameTransformer::new_with_handler(Box::new(AudioFrameTransformHandler {
-            observations: sender_observations_tx,
-            // 送信側で audio level を書き換え、受信側で同じ値が観測できることを確認する。
-            rewrite_audio_level: Some(10),
-        }));
-    let receiver_transformer =
-        FrameTransformer::new_with_handler(Box::new(AudioFrameTransformHandler {
-            observations: receiver_observations_tx,
-            rewrite_audio_level: None,
-        }));
+    with_connected_audio_peers(|sender, receiver| {
+        // 音声フレームの観測結果をテスト本体へ渡すチャネル。
+        let (sender_observations_tx, sender_observations_rx) =
+            mpsc::channel::<AudioFrameObservation>();
+        let (receiver_observations_tx, receiver_observations_rx) =
+            mpsc::channel::<AudioFrameObservation>();
+        let sender_transformer =
+            FrameTransformer::new_with_handler(Box::new(AudioFrameTransformHandler {
+                observations: sender_observations_tx,
+                // 送信側で audio level を書き換え、受信側で同じ値が観測できることを確認する。
+                rewrite_audio_level: Some(10),
+            }));
+        let receiver_transformer =
+            FrameTransformer::new_with_handler(Box::new(AudioFrameTransformHandler {
+                observations: receiver_observations_tx,
+                rewrite_audio_level: None,
+            }));
 
-    // PCM を注入する ADM を組み立てる。
-    let transport = Arc::new(Mutex::new(None));
-    let mut network = Thread::new_with_socket_server();
-    let mut signaling = Thread::new();
-    network.start();
-    signaling.start();
-    let env = Environment::new();
-    let adm = unsafe {
-        AudioDeviceModule::new_with_handler(
-            &network,
-            Box::new(PcmAudioDeviceModuleHandler {
-                transport: Arc::clone(&transport),
-                playing: false,
-                feeder: None,
-            }),
-        )
-    };
+        // ネゴシエーションで決まった送信側の SSRC を取得する。受信側も同じ SSRC になる。
+        let parameters = sender.get_parameters();
+        let encodings = parameters.encodings();
+        let sender_ssrc = encodings
+            .get(0)
+            .and_then(|encoding| encoding.ssrc())
+            .expect("送信側の SSRC が決まっていません");
 
-    // Factory を組み立てる。音声だけを扱うので音声のコーデックと APM だけを設定する。
-    let dec_audio = AudioDecoderFactory::builtin();
-    let enc_audio = AudioEncoderFactory::builtin();
-    let apb = AudioProcessingBuilder::new_builtin();
-    let mut deps_factory =
-        PeerConnectionFactoryDependencies::from_params(PeerConnectionFactoryDependenciesParams {
-            network_thread: &network,
-            signaling_thread: &signaling,
-            adm: Some(adm),
+        // ネゴシエーションが完了してからフレーム変換を設定する。送受信の全フレームが対象になる。
+        sender.set_frame_transformer(sender_transformer);
+        receiver.set_frame_transformer(receiver_transformer);
+
+        // 送信側の観測結果を確認する。
+        let sender_observations = collect_observations(&sender_observations_rx, 10);
+        assert!(
+            !sender_observations.is_empty(),
+            "送信側で音声フレームを 1 件も受け取れませんでした"
+        );
+        for observation in &sender_observations {
+            assert_eq!(
+                observation.direction,
+                TransformableFrameDirection::Sender,
+                "送信側のフレームの方向が Sender ではありません"
+            );
+            assert_eq!(
+                observation.ssrc, sender_ssrc,
+                "送信側のフレームの SSRC が送信側の SSRC と一致しません"
+            );
+            let mime_type = observation
+                .mime_type
+                .as_ref()
+                .expect("送信側のフレームの MIME type を取得できませんでした");
+            assert!(
+                mime_type.starts_with("audio/"),
+                "送信側のフレームの MIME type が audio/ で始まっていません: {}",
+                mime_type
+            );
+            assert!(
+                observation.can_set_audio_level,
+                "送信側のフレームで audio level を変更できないと報告されました"
+            );
+            assert!(
+                observation.contributing_sources.is_empty(),
+                "送信側のフレームに想定外の CSRC が含まれています: {:?}",
+                observation.contributing_sources
+            );
+        }
+        assert!(
+            sender_observations
+                .iter()
+                .any(|observation| observation.frame_type == TransformableAudioFrameType::Speech),
+            "送信側で音声フレーム (Speech) を観測できませんでした: {:?}",
+            sender_observations
+        );
+        assert!(
+            sender_observations
+                .iter()
+                .any(|observation| observation.audio_level.is_some()),
+            "送信側で audio level を取得できませんでした: {:?}",
+            sender_observations
+        );
+        assert!(
+            sender_observations
+                .iter()
+                .any(|observation| observation.absolute_capture_timestamp.is_some()),
+            "送信側で absolute capture timestamp を取得できませんでした: {:?}",
+            sender_observations
+        );
+
+        // 受信側の観測結果を確認する。
+        let receiver_observations = collect_observations(&receiver_observations_rx, 10);
+        assert!(
+            !receiver_observations.is_empty(),
+            "受信側で音声フレームを 1 件も受け取れませんでした"
+        );
+        for observation in &receiver_observations {
+            assert_eq!(
+                observation.direction,
+                TransformableFrameDirection::Receiver,
+                "受信側のフレームの方向が Receiver ではありません"
+            );
+            assert_eq!(
+                observation.ssrc, sender_ssrc,
+                "受信側のフレームの SSRC が送信側の SSRC と一致しません"
+            );
+            assert!(
+                observation.sequence_number.is_some(),
+                "受信側のフレームでシーケンス番号を取得できませんでした"
+            );
+            let mime_type = observation
+                .mime_type
+                .as_ref()
+                .expect("受信側のフレームの MIME type を取得できませんでした");
+            assert!(
+                mime_type.starts_with("audio/"),
+                "受信側のフレームの MIME type が audio/ で始まっていません: {}",
+                mime_type
+            );
+            assert!(
+                observation.can_set_audio_level,
+                "受信側のフレームで audio level を変更できないと報告されました"
+            );
+        }
+        assert!(
+            receiver_observations
+                .iter()
+                .any(|observation| observation.frame_type == TransformableAudioFrameType::Speech),
+            "受信側で音声フレーム (Speech) を観測できませんでした: {:?}",
+            receiver_observations
+        );
+        // 送信側で書き換えた audio level が、受信側のフレームで観測できることを確認する。
+        assert!(
+            receiver_observations
+                .iter()
+                .any(|observation| observation.audio_level == Some(10)),
+            "送信側で書き換えた audio level が受信側で観測できませんでした: {:?}",
+            receiver_observations
+        );
+    });
+}
+
+#[test]
+fn frame_transformer_delivers_transformed_frame_asynchronously() {
+    // 変換後フレームを transform から戻った後に別スレッドから配送できることを確認する。
+    //
+    // 送信側のハンドラがフレームと配送ハンドルをワーカースレッドへ移し、ワーカーが
+    // 配送ハンドルで配送する。配送されたフレームが受信側の変換ハンドラへ届くことで、
+    // 配送ハンドルから実際に配送できたことを確認する。
+    let _winsock = initialize_winsock();
+
+    // 配送用ワーカースレッドへ送る指示。
+    enum DeliveryCommand {
+        Deliver {
+            frame: TransformableFrame,
+            delivery: TransformedFrameDelivery,
+        },
+        Shutdown,
+    }
+
+    // 変換後フレームを別スレッドで配送する送信側ハンドラ。
+    //
+    // FrameTransformerHandler は Send のみを要求し、transform は &self で呼ばれる。
+    // 状態を配送用ワーカースレッドに所有させ、mpsc チャネルで指示を送る。
+    struct AsyncTransformHandler {
+        command_tx: mpsc::Sender<DeliveryCommand>,
+        transform_count: Arc<AtomicUsize>,
+        // テストから start_short_circuiting / stop_short_circuiting を呼べるよう、
+        // transform に渡された配送ハンドルの複製をテストへ渡す。
+        delivery_tx: mpsc::Sender<TransformedFrameDelivery>,
+    }
+
+    impl FrameTransformerHandler for AsyncTransformHandler {
+        fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery) {
+            self.transform_count.fetch_add(1, Ordering::SeqCst);
+            // transform から戻った後に別スレッドで配送するため、フレームと配送ハンドルを
+            // ワーカースレッドへ移す。
+            let _ = self.delivery_tx.send(delivery.clone());
+            let _ = self
+                .command_tx
+                .send(DeliveryCommand::Deliver { frame, delivery });
+        }
+    }
+
+    // 受信側でフレームの到着をテストへ通知するハンドラ。
+    struct ObservingTransformHandler {
+        frame_tx: mpsc::Sender<()>,
+    }
+
+    impl FrameTransformerHandler for ObservingTransformHandler {
+        fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery) {
+            let _ = self.frame_tx.send(());
+            delivery.send(frame);
+        }
+    }
+
+    with_connected_audio_peers(|sender, receiver| {
+        // TransformedFrameDelivery が Send + Sync + Clone であることを型で確認する。
+        fn assert_send_sync_clone<T: Send + Sync + Clone>() {}
+        assert_send_sync_clone::<TransformedFrameDelivery>();
+
+        // 受信側に変換ハンドラを設定し、デパケタイザーとデコーダーの間でフレームを受け取る。
+        let (receiver_frame_tx, receiver_frame_rx) = mpsc::channel::<()>();
+        let receiver_transformer =
+            FrameTransformer::new_with_handler(Box::new(ObservingTransformHandler {
+                frame_tx: receiver_frame_tx,
+            }));
+        receiver.set_frame_transformer(receiver_transformer);
+
+        // 送信側に、別スレッドから配送する変換ハンドラを設定する。
+        let (delivery_tx, delivery_rx) = mpsc::channel::<TransformedFrameDelivery>();
+        let (command_tx, command_rx) = mpsc::channel::<DeliveryCommand>();
+        let sender_transform_count = Arc::new(AtomicUsize::new(0));
+        let sender_delivery_count = Arc::new(AtomicUsize::new(0));
+        let delivery_count_for_worker = Arc::clone(&sender_delivery_count);
+        // 配送用ワーカースレッドが変換後フレームと配送ハンドルを受け取り、配送ハンドルで配送する。
+        // transform は mpsc チャネルでこのスレッドへ指示を送る。
+        let delivery_worker = std::thread::spawn(move || {
+            while let Ok(command) = command_rx.recv() {
+                match command {
+                    DeliveryCommand::Deliver { frame, delivery } => {
+                        delivery.send(frame);
+                        delivery_count_for_worker.fetch_add(1, Ordering::SeqCst);
+                    }
+                    DeliveryCommand::Shutdown => break,
+                }
+            }
         });
-    deps_factory.set_audio_encoder_factory(&enc_audio);
-    deps_factory.set_audio_decoder_factory(&dec_audio);
-    deps_factory.set_audio_processing_builder(apb);
-    deps_factory.enable_media();
-    let factory = PeerConnectionFactory::create_modular(deps_factory)
-        .expect("PeerConnectionFactory の生成に失敗しました");
+        let sender_transformer =
+            FrameTransformer::new_with_handler(Box::new(AsyncTransformHandler {
+                command_tx: command_tx.clone(),
+                transform_count: Arc::clone(&sender_transform_count),
+                delivery_tx,
+            }));
+        sender.set_frame_transformer(sender_transformer);
 
-    // 送信側と受信側の PeerConnection を生成する。
-    let pc_config = PeerConnectionRtcConfiguration::new();
-    let (offer_candidates_tx, offer_candidates_rx) = mpsc::channel::<IceCandidateInfo>();
-    let (offer_states_tx, offer_states_rx) = mpsc::channel::<PeerConnectionState>();
-    let offer_observer = PeerConnectionObserver::new_with_handler(Box::new(ConnectionObserver {
-        candidates: offer_candidates_tx,
-        states: offer_states_tx,
-        receiver: None,
-    }));
-    let offer_deps = PeerConnectionDependencies::new(&offer_observer);
-    let offer_pc = PeerConnection::create(&factory, &pc_config, offer_deps)
-        .expect("送信側 PeerConnection の生成に失敗しました");
-    let (answer_candidates_tx, answer_candidates_rx) = mpsc::channel::<IceCandidateInfo>();
-    let (answer_states_tx, answer_states_rx) = mpsc::channel::<PeerConnectionState>();
-    let (receiver_tx, receiver_rx) = mpsc::channel::<RtpReceiver>();
-    let answer_observer = PeerConnectionObserver::new_with_handler(Box::new(ConnectionObserver {
-        candidates: answer_candidates_tx,
-        states: answer_states_tx,
-        receiver: Some(receiver_tx),
-    }));
-    let answer_deps = PeerConnectionDependencies::new(&answer_observer);
-    let answer_pc = PeerConnection::create(&factory, &pc_config, answer_deps)
-        .expect("受信側 PeerConnection の生成に失敗しました");
+        // 変換後フレームの配送ハンドルが transform に渡されたことを確認する。
+        let delivery = delivery_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("配送ハンドルが transform に渡されませんでした");
 
-    // 音声トラックを生成して送信側へ追加する。
-    let options = AudioOptions::new();
-    let source = factory
-        .create_audio_source(&options)
-        .expect("AudioSource の生成に失敗しました");
-    let track = factory
-        .create_audio_track(&source, "audio-frame-transformer")
-        .expect("AudioTrack の生成に失敗しました");
-    let stream_track = track.cast_to_media_stream_track();
-    let mut stream_ids = StringVector::new(0);
-    stream_ids.push(&CxxString::from_str("stream-0"));
-    let mut sender = offer_pc
-        .add_track(&stream_track, &stream_ids)
-        .expect("AddTrack が失敗しました");
-
-    // Offer を生成して送信側と受信側へ設定する。
-    let offer_sdp = create_offer(&offer_pc);
-    set_local_description(&offer_pc, SdpType::Offer, &offer_sdp);
-    set_remote_description(&answer_pc, SdpType::Offer, &offer_sdp);
-
-    // 受信側の on_track で渡された receiver を取得する。
-    let mut receiver = receiver_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("on_track がタイムアウトしました");
-
-    // Answer を生成して受信側と送信側へ設定する。
-    let answer_sdp = create_answer(&answer_pc);
-    set_local_description(&answer_pc, SdpType::Answer, &answer_sdp);
-    set_remote_description(&offer_pc, SdpType::Answer, &answer_sdp);
-
-    // ネゴシエーションで決まった送信側の SSRC を取得する。受信側も同じ SSRC になる。
-    let parameters = sender.get_parameters();
-    let encodings = parameters.encodings();
-    let sender_ssrc = encodings
-        .get(0)
-        .and_then(|encoding| encoding.ssrc())
-        .expect("送信側の SSRC が決まっていません");
-
-    // ネゴシエーションが完了してからフレーム変換を設定する。送受信の全フレームが対象になる。
-    sender.set_frame_transformer(sender_transformer);
-    receiver.set_frame_transformer(receiver_transformer);
-
-    // ICE candidate を中継し、両方の PeerConnection が Connected になるまで待つ。
-    let mut offer_connected = false;
-    let mut answer_connected = false;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while Instant::now() < deadline {
-        add_candidates(&answer_pc, &offer_candidates_rx);
-        add_candidates(&offer_pc, &answer_candidates_rx);
-        for state in offer_states_rx.try_iter() {
-            if state == PeerConnectionState::Connected {
-                offer_connected = true;
-            }
+        // ハンドラが別スレッドから配送したフレームが受信側の変換ハンドラに届くことを
+        // 確認する。受信側にフレームが届くこと自体が、配送ハンドルから実際に
+        // 配送できた証拠になる。
+        assert!(
+            receiver_frame_rx
+                .recv_timeout(Duration::from_secs(10))
+                .is_ok(),
+            "別スレッドから配送した変換後フレームが受信側のハンドラに届きませんでした"
+        );
+        assert!(
+            sender_transform_count.load(Ordering::SeqCst) > 0,
+            "送信側の transform が呼ばれていません"
+        );
+        // 受信側のフレーム到着と配送の記録は別スレッドで行われるため、
+        // 記録が追い付くまで少し待つ。
+        let delivery_deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while sender_delivery_count.load(Ordering::SeqCst) == 0
+            && std::time::Instant::now() < delivery_deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        for state in answer_states_rx.try_iter() {
-            if state == PeerConnectionState::Connected {
-                answer_connected = true;
-            }
+        assert!(
+            sender_delivery_count.load(Ordering::SeqCst) > 0,
+            "配送ハンドルからフレームを配送できませんでした"
+        );
+
+        // start_short_circuiting で transform が呼ばれなくなることを確認する。
+        delivery.start_short_circuiting();
+        // 呼び出し時点で変換中だったフレームが残っている可能性があるため、
+        // 少し待ってから測定を始める。
+        std::thread::sleep(Duration::from_millis(300));
+        let count_before = sender_transform_count.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            sender_transform_count.load(Ordering::SeqCst),
+            count_before,
+            "start_short_circuiting の後も transform が呼ばれています"
+        );
+
+        // stop_short_circuiting で transform が再開することを確認する。
+        delivery.stop_short_circuiting();
+        let resume_deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while std::time::Instant::now() < resume_deadline
+            && sender_transform_count.load(Ordering::SeqCst) == count_before
+        {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        if offer_connected && answer_connected {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(
-        offer_connected && answer_connected,
-        "PeerConnection が Connected になりませんでした"
-    );
+        assert!(
+            sender_transform_count.load(Ordering::SeqCst) > count_before,
+            "stop_short_circuiting の後に transform が再開しませんでした"
+        );
 
-    // 送信側の観測結果を確認する。
-    let sender_observations = collect_observations(&sender_observations_rx, 10);
-    assert!(
-        !sender_observations.is_empty(),
-        "送信側で音声フレームを 1 件も受け取れませんでした"
-    );
-    for observation in &sender_observations {
-        assert_eq!(
-            observation.direction,
-            TransformableFrameDirection::Sender,
-            "送信側のフレームの方向が Sender ではありません"
-        );
-        assert_eq!(
-            observation.ssrc, sender_ssrc,
-            "送信側のフレームの SSRC が送信側の SSRC と一致しません"
-        );
-        let mime_type = observation
-            .mime_type
-            .as_ref()
-            .expect("送信側のフレームの MIME type を取得できませんでした");
-        assert!(
-            mime_type.starts_with("audio/"),
-            "送信側のフレームの MIME type が audio/ で始まっていません: {}",
-            mime_type
-        );
-        assert!(
-            observation.can_set_audio_level,
-            "送信側のフレームで audio level を変更できないと報告されました"
-        );
-        assert!(
-            observation.contributing_sources.is_empty(),
-            "送信側のフレームに想定外の CSRC が含まれています: {:?}",
-            observation.contributing_sources
-        );
-    }
-    assert!(
-        sender_observations
-            .iter()
-            .any(|observation| observation.frame_type == TransformableAudioFrameType::Speech),
-        "送信側で音声フレーム (Speech) を観測できませんでした: {:?}",
-        sender_observations
-    );
-    assert!(
-        sender_observations
-            .iter()
-            .any(|observation| observation.audio_level.is_some()),
-        "送信側で audio level を取得できませんでした: {:?}",
-        sender_observations
-    );
-    assert!(
-        sender_observations
-            .iter()
-            .any(|observation| observation.absolute_capture_timestamp.is_some()),
-        "送信側で absolute capture timestamp を取得できませんでした: {:?}",
-        sender_observations
-    );
-
-    // 受信側の観測結果を確認する。
-    let receiver_observations = collect_observations(&receiver_observations_rx, 10);
-    assert!(
-        !receiver_observations.is_empty(),
-        "受信側で音声フレームを 1 件も受け取れませんでした"
-    );
-    for observation in &receiver_observations {
-        assert_eq!(
-            observation.direction,
-            TransformableFrameDirection::Receiver,
-            "受信側のフレームの方向が Receiver ではありません"
-        );
-        assert_eq!(
-            observation.ssrc, sender_ssrc,
-            "受信側のフレームの SSRC が送信側の SSRC と一致しません"
-        );
-        assert!(
-            observation.sequence_number.is_some(),
-            "受信側のフレームでシーケンス番号を取得できませんでした"
-        );
-        let mime_type = observation
-            .mime_type
-            .as_ref()
-            .expect("受信側のフレームの MIME type を取得できませんでした");
-        assert!(
-            mime_type.starts_with("audio/"),
-            "受信側のフレームの MIME type が audio/ で始まっていません: {}",
-            mime_type
-        );
-        assert!(
-            observation.can_set_audio_level,
-            "受信側のフレームで audio level を変更できないと報告されました"
-        );
-    }
-    assert!(
-        receiver_observations
-            .iter()
-            .any(|observation| observation.frame_type == TransformableAudioFrameType::Speech),
-        "受信側で音声フレーム (Speech) を観測できませんでした: {:?}",
-        receiver_observations
-    );
-    // 送信側で書き換えた audio level が、受信側のフレームで観測できることを確認する。
-    assert!(
-        receiver_observations
-            .iter()
-            .any(|observation| observation.audio_level == Some(10)),
-        "送信側で書き換えた audio level が受信側で観測できませんでした: {:?}",
-        receiver_observations
-    );
-
-    drop(receiver);
-    drop(sender);
-    drop(stream_ids);
-    drop(stream_track);
-    drop(track);
-    drop(source);
-    drop(options);
-    drop(answer_pc);
-    drop(offer_pc);
-    drop(answer_observer);
-    drop(offer_observer);
-    drop(factory);
-    drop(enc_audio);
-    drop(dec_audio);
-    drop(env);
-    network.stop();
-    signaling.stop();
+        // 配送用ワーカースレッドを停止する。
+        command_tx
+            .send(DeliveryCommand::Shutdown)
+            .expect("配送用ワーカースレッドへの停止指示の送信に失敗しました");
+        delivery_worker
+            .join()
+            .expect("配送用ワーカースレッドの join に失敗しました");
+    });
 }
 
 #[test]

@@ -223,6 +223,12 @@ WEBRTC_DECLARE_REFCOUNTED(webrtc_TransformedFrameCallback);
 WEBRTC_EXPORT void webrtc_TransformedFrameCallback_OnTransformedFrame(
     struct webrtc_TransformedFrameCallback* self,
     struct webrtc_TransformableFrameInterface_unique* frame);
+// 以降のフレームで Transform を経由した変換を行わないよう要求する。
+WEBRTC_EXPORT void webrtc_TransformedFrameCallback_StartShortCircuiting(
+    struct webrtc_TransformedFrameCallback* self);
+// StartShortCircuiting による要求を取り消す。
+WEBRTC_EXPORT void webrtc_TransformedFrameCallback_StopShortCircuiting(
+    struct webrtc_TransformedFrameCallback* self);
 
 #if defined(__cplusplus)
 }
