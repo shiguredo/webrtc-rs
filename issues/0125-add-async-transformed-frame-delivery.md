@@ -1,7 +1,7 @@
 # FrameTransformer で変換後フレームを非同期に配送できるようにする
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-20
 - Branch: feature/add-async-transformed-frame-delivery
 - Polished: {YYYY-MM-DD}
 
@@ -46,3 +46,12 @@ webrtc-rs の `FrameTransformerHandler::transform` は `Option<TransformableFram
 - 既存の `frame_transformer_create_and_drop`、`frame_transformer_accepts_send_only_handler`、`audio_frame_transformer_receives_audio_frames` が新しい API に追従して成功する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[CHANGE]` と `[ADD]` が記載されている
+
+## 解決方法
+
+- `FrameTransformerHandler::transform` の引数に配送ハンドルを追加し、戻り値をなくした。ハンドラは `delivery.send(frame)` で変換後フレームを配送する
+- `TransformedFrameDelivery` を追加し、`send` / `start_short_circuiting` / `stop_short_circuiting` を実装した。`Send + Sync + Clone` なハンドルとして複数スレッドから利用できる
+- `FrameTransformer` は `Transform` ごとにフレームの SSRC に対応する登録済みコールバックを内部で解決し、配送ハンドルとしてハンドラへ渡す。`RegisterTransformedFrameCallback` / `RegisterTransformedFrameSinkCallback` は `FrameTransformerHandler` の API に公開しない
+- webrtc_c に `webrtc_TransformedFrameCallback_StartShortCircuiting` / `webrtc_TransformedFrameCallback_StopShortCircuiting` を追加した
+- `src/tests.rs` の既存テストを新しい API に追従させ、非同期配送と `StartShortCircuiting` / `StopShortCircuiting` を確認するテストを追加した。共通のテストセットアップは `src/tests/helpers.rs` に切り出し、他のテストの重複した description 操作も共通化した
+- `CHANGES.md` の `## develop` に `[CHANGE]` と `[ADD]` を追加した
