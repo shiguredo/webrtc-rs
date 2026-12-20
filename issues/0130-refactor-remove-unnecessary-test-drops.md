@@ -1,7 +1,7 @@
 # テストの不要な drop を削除する
 
 - Created: 2026-12-20
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-21
 - Branch: feature/refactor-remove-unnecessary-test-drops
 - Polished: {YYYY-MM-DD}
 
@@ -50,3 +50,10 @@
 - 生成順序やスコープの変更で削除できる `drop(...)` が削除されている
 - 必要なテストの検証が弱まっていない
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check` が成功する
+
+## 解決方法
+
+- `src/tests.rs` と `src/tests/helpers.rs` から、検証にも破棄順序にも必要のない `drop(...)` を削除した
+- 破棄順序のためだけの `drop(...)` と `network.stop()` / `signaling.stop()` を削除し、`Thread` の `Drop` によるスレッド停止と自動 drop の順序で、libwebrtc オブジェクトがスレッド停止前に破棄されるようにした
+- drop 後の状態を検証するための `drop(...)` と、スレッド停止そのものを検証するテストの処理は残した
+- `CODEBASE.md` のコメント規約に従い、テストのコメントを現在のコードと検証内容だけを説明する内容に修正した
