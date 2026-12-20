@@ -163,6 +163,18 @@ WEBRTC_EXPORT void webrtc_TransformedFrameCallback_OnTransformedFrame(
   callback->OnTransformedFrame(std::move(f));
 }
 
+WEBRTC_EXPORT void webrtc_TransformedFrameCallback_StartShortCircuiting(
+    struct webrtc_TransformedFrameCallback* self) {
+  auto callback = reinterpret_cast<webrtc::TransformedFrameCallback*>(self);
+  callback->StartShortCircuiting();
+}
+
+WEBRTC_EXPORT void webrtc_TransformedFrameCallback_StopShortCircuiting(
+    struct webrtc_TransformedFrameCallback* self) {
+  auto callback = reinterpret_cast<webrtc::TransformedFrameCallback*>(self);
+  callback->StopShortCircuiting();
+}
+
 WEBRTC_EXPORT void webrtc_TransformableFrameInterface_GetData(
     const struct webrtc_TransformableFrameInterface* self,
     const uint8_t** out_data,

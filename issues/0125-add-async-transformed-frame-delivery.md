@@ -7,34 +7,42 @@
 
 ## 目的
 
-libwebrtc の `webrtc::FrameTransformerInterface::Transform` はフレームの加工結果を `webrtc::TransformedFrameCallback::OnTransformedFrame` で配送する。`StartShortCircuiting` を呼ぶと、以降は `Transform` の戻り値ではなくコールバックで配送するモードになる。
+libwebrtc の `webrtc::FrameTransformerInterface::Transform` は戻り値を持たず、変換後フレームは `webrtc::TransformedFrameCallback::OnTransformedFrame` で配送する。`OnTransformedFrame` は `Transform` の中で同期的に呼んでもよいし、別スレッドから後で呼んでもよい。
 
-webrtc-rs の `FrameTransformerHandler::transform` は戻り値で同期的に返す形しか無く、`Transform` から戻った後に別スレッドで時間をかけて加工する用途に対応できない。`StartShortCircuiting` も公開していない。
+webrtc-rs の `FrameTransformerHandler::transform` は `Option<TransformableFrame>` を返す形でしか変換結果を返せず、`Transform` から戻った後に別スレッドで時間をかけて加工する用途に対応できない。`StartShortCircuiting` / `StopShortCircuiting` も公開していない。また、登録コールバックをハンドラへ公開せず、変換後フレームを配送するためのハンドルを `transform` に渡す形にする。
 
 ## 現状
 
-- `webrtc/src/webrtc_c/api/frame_transformer_interface.h` は `RegisterTransformedFrameCallback` などの cbs と `webrtc_TransformedFrameCallback_OnTransformedFrame` を公開している
+- `src/api/frame_transformer.rs` の `FrameTransformerHandler::transform` は `Option<TransformableFrame>` を返し、`FrameTransformerHandlerState` の内部で `deliver_transformed_frame` を呼ぶ。ハンドラは配送先のコールバックを取得できない
+- `src/api/frame_transformer.rs` の `FrameTransformerHandler` は `Send` のみを要求し、`transform` は `&self` で呼ばれる。1 エンドポイント内の変換は同じタスクキュー上で直列に実行される
+- `webrtc/src/webrtc_c/api/frame_transformer_interface.h` は `RegisterTransformedFrameCallback` / `RegisterTransformedFrameSinkCallback` などの cbs と `webrtc_TransformedFrameCallback_OnTransformedFrame` を公開している
 - `webrtc::TransformedFrameCallback` には `OnTransformedFrame` と `StartShortCircuiting` / `StopShortCircuiting` があるが、C ラッパーは `OnTransformedFrame` だけを公開している
-- Rust の `FrameTransformerHandler::transform` は `Option<TransformableFrame>` を返し、`FrameTransformerHandlerState` の内部で `deliver_transformed_frame` を呼ぶ。ハンドラから `TransformedFrameCallback` へアクセスできない
-- `FrameTransformerHandler` は `Send + Sync` で、`transform` は `&self` で呼ばれる
 
 ## 設計方針
 
 `webrtc_c` の追加は `webrtc/RULES.md` に従い、`webrtc::TransformedFrameCallback` のメソッドをそのまま写す。
 
 - `webrtc_c/api/frame_transformer_interface.h` に `webrtc_TransformedFrameCallback_StartShortCircuiting` / `webrtc_TransformedFrameCallback_StopShortCircuiting` を追加する
-- Rust 側
-  - 登録された `TransformedFrameCallback` を保持してハンドラへ渡せるようにする
-  - `FrameTransformerHandler` に `fn register_transformed_frame_callback(&self, callback: TransformedFrameCallback)` のようなメソッドを追加し、既定実装を空にする
-  - `TransformedFrameCallback` は `Send + Sync + Clone` なハンドルとし、`Transform` から戻った後に任意のスレッドから `on_transformed_frame` を呼べるようにする
-  - `transform` の戻り値で配送する既存の方法は維持する
-- `CHANGES.md` の `## develop` に `[ADD]` を記載する
+- `FrameTransformerHandler::transform` の引数に配送ハンドルを追加し、戻り値をなくす
+  - `fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery);`
+  - 同期変換は `transform` の中で `delivery.send(frame)` を呼ぶ
+  - 非同期変換は `frame` と `delivery` を別スレッドへ移し、後から `delivery.send(frame)` を呼ぶ
+- `TransformedFrameDelivery` は `Send + Sync + Clone` なハンドルとし、任意のスレッドから `send` / `start_short_circuiting` / `stop_short_circuiting` を呼べるようにする
+  - `TransformedFrameDelivery` は `FrameTransformer` の生存期間中だけ利用すること
+  - libwebrtc の `TransformedFrameCallback` の実装は、複数スレッドから `OnTransformedFrame` を呼ばれることを前提にロックまたはタスクキューで同期している
+- ラッパーは `Transform` の呼び出し時に、フレームの SSRC に対応する登録済みコールバックを内部で解決し、`TransformedFrameDelivery` に保持させる
+  - `RegisterTransformedFrameCallback` / `RegisterTransformedFrameSinkCallback` は `FrameTransformerHandler` の API に露出させず、ラッパー内部の実装に閉じる
+  - ハンドラに登録コールバックを受け取るメソッドは追加しない
+  - 配送先が未登録のフレームは `transform` を呼ばずに破棄する
+- `src/tests.rs` の既存の `FrameTransformerHandler` 実装と `set_frame_transformer` 呼び出しを新しい API に追従させる
+- `CHANGES.md` の `## develop` に `[CHANGE]` と `[ADD]` を記載する
 
 ## 完了条件
 
-- ハンドラが `TransformedFrameCallback` を保持し、`transform` から戻った後に別スレッドからフレームを配送できる
-- `StartShortCircuiting` / `StopShortCircuiting` を呼べる
-- `src/tests.rs` に、変換後フレームを別スレッドから配送し、配送先の `TransformedFrameCallback` が呼ばれることを確認するテストを追加する
-- 既存の `frame_transformer_create_and_drop` が通る
+- `FrameTransformerHandler` が実装を要求するメソッドは `transform` だけで、`RegisterTransformedFrameCallback` / `RegisterTransformedFrameSinkCallback` に対応する登録メソッドはラッパー内部の実装に閉じている
+- ハンドラが `transform` から戻った後に別スレッドから配送ハンドルでフレームを配送でき、配送先の libwebrtc コールバックへ届く
+- `StartShortCircuiting` / `StopShortCircuiting` を配送ハンドルから呼べる
+- `StartShortCircuiting` の後は `transform` が呼ばれなくなり、`StopShortCircuiting` の後は再び呼ばれることをテストで確認する
+- 既存の `frame_transformer_create_and_drop`、`frame_transformer_accepts_send_only_handler`、`audio_frame_transformer_receives_audio_frames` が新しい API に追従して成功する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
-- `CHANGES.md` の `## develop` に `[ADD]` が記載されている
+- `CHANGES.md` の `## develop` に `[CHANGE]` と `[ADD]` が記載されている

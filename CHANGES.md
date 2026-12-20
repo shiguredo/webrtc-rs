@@ -11,6 +11,10 @@
 
 ## develop
 
+- [CHANGE] `FrameTransformerHandler::transform` のシグネチャを変更し、配送ハンドルで変換後フレームを配送するようにする
+  - 戻り値を `Option<TransformableFrame>` から `()` に変更し、引数に `TransformedFrameDelivery` を追加する
+  - `transform` の中で配送ハンドルの `send` を呼ぶ場合は同期配送、別スレッドへ移して呼ぶ場合は非同期配送になる
+  - @melpon
 - [CHANGE] `FrameTransformer` を 1 エンドポイント専用にし、`FrameTransformerHandler` から `Sync` 要求を外す
   - `RtpSender::set_frame_transformer` / `RtpReceiver::set_frame_transformer` が `FrameTransformer` を値で受け取るようになり、同じ transformer を複数のエンドポイントへ設定できなくなる
   - `FrameTransformerHandler` は `Send` のみを要求し、`Sync` を要求しなくなる。1 エンドポイント内の複数 SSRC (simulcast) は同じ transformer が扱う
@@ -37,6 +41,11 @@
 - [ADD] `WinsockInitializer` を追加する
   - Windows で libwebrtc がソケットを使う前に Winsock を初期化できるようにする
   - webrtc_c に `webrtc_WinsockInitializer` を追加する
+  - @melpon
+- [ADD] `FrameTransformer` で変換後フレームを非同期に配送できるようにする
+  - `FrameTransformerHandler::transform` に配送ハンドル `TransformedFrameDelivery` を渡し、`transform` から戻った後に別スレッドから `send` で配送できる
+  - `TransformedFrameDelivery` に `start_short_circuiting` / `stop_short_circuiting` を追加する
+  - webrtc_c に `webrtc_TransformedFrameCallback_StartShortCircuiting` / `webrtc_TransformedFrameCallback_StopShortCircuiting` を追加する
   - @melpon
 
 ## 0.160.0
