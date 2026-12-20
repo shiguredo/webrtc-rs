@@ -11,6 +11,10 @@
 
 ## develop
 
+- [CHANGE] `FrameTransformer` を 1 エンドポイント専用にし、`FrameTransformerHandler` から `Sync` 要求を外す
+  - `RtpSender::set_frame_transformer` / `RtpReceiver::set_frame_transformer` が `FrameTransformer` を値で受け取るようになり、同じ transformer を複数のエンドポイントへ設定できなくなる
+  - `FrameTransformerHandler` は `Send` のみを要求し、`Sync` を要求しなくなる。1 エンドポイント内の複数 SSRC (simulcast) は同じ transformer が扱う
+  - @melpon
 - [CHANGE] `TransformableFrameDirection` の `Unknown(i32)` を削除し、値を持たない `Unknown` と定義外の値を保持する `Other(i32)` を用意する
   - @melpon
 - [ADD] 音声フレームのミックスとリサンプルを行えるようにする

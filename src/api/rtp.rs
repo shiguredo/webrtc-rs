@@ -1694,7 +1694,7 @@ impl RtpReceiver {
     ///
     /// 設定後は受信したエンコード済みフレームが `frame_transformer` で変換され、
     /// デコーダーへ渡される。
-    pub fn set_frame_transformer(&mut self, frame_transformer: &FrameTransformer) {
+    pub fn set_frame_transformer(&mut self, frame_transformer: FrameTransformer) {
         unsafe {
             ffi::webrtc_RtpReceiverInterface_SetFrameTransformer(
                 self.raw_ref.as_ptr(),
@@ -1766,7 +1766,7 @@ impl RtpSender {
     ///
     /// 設定後はエンコード済みフレームが `frame_transformer` で変換されてから
     /// パケタイザーへ渡される。
-    pub fn set_frame_transformer(&mut self, frame_transformer: &FrameTransformer) {
+    pub fn set_frame_transformer(&mut self, frame_transformer: FrameTransformer) {
         unsafe {
             ffi::webrtc_RtpSenderInterface_SetFrameTransformer(
                 self.as_ptr(),
