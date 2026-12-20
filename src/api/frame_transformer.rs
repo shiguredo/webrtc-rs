@@ -10,10 +10,10 @@ use crate::helper::optional::{
 };
 use crate::helper::ref_count::{FrameTransformerHandle, TransformedFrameCallbackHandle};
 use crate::{CxxString, Result, ScopedRef, ffi};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::raw::c_void;
 use std::ptr::NonNull;
-use std::sync::Mutex;
 
 /// ビデオコンテンツ種別を表す。
 ///
@@ -180,17 +180,9 @@ impl TransformableAudioFrameType {
 /// 重い処理は呼び出しスレッド (エンコーダー・ネットワークスレッド) を
 /// ブロックすることに注意する。
 ///
-/// 同一の [FrameTransformer] を複数の送受信ストリームで共有すると、
-/// libwebrtc は `transform` を並行に呼び得る (送信はエンコーダースレッド、
-/// 受信はネットワークスレッド)。そのためこのトレイトは `Sync` を要求し、
-/// `transform` は `&self` で呼ばれる。共有状態を持つ場合はハンドラ側で
-/// `Mutex` や `Atomic` などにより同期すること。
-///
-/// 1 つの [FrameTransformer] は 1 エンドポイント (1 つの送信 or 受信ストリーム)
-/// にだけ設定すること。複数エンドポイントで共有した場合のフレーム配送は
-/// サポートしない (特に audio と video の delegate を同一 transformer に
-/// 混在登録すると、配送先の型不一致により未定義動作になり得る)。
-pub trait FrameTransformerHandler: Send + Sync {
+/// `transform` は同時に呼ばれない。1 つのハンドラには、1 エンドポイント内の
+/// 複数 SSRC (simulcast) のフレームが渡される。
+pub trait FrameTransformerHandler: Send {
     /// エンコード済みフレームを変換する。
     ///
     /// `frame` は所有権を持って渡され、データは [TransformableFrame::data] で
@@ -219,19 +211,17 @@ impl FrameTransformerCallbacks {
 
 struct FrameTransformerHandlerState {
     handler: Box<dyn FrameTransformerHandler>,
-    // 送信側では delegate の登録 (Register/Unregister) がセットアップスレッド、
-    // フレームの配送 (Transform) がエンコーダースレッドで実行され、
-    // 同一 transformer を複数ストリームで共有すると並行呼び出しとなり得る。
-    // callback の登録状態は Mutex で保護する。
-    callbacks: Mutex<FrameTransformerCallbacks>,
+    // callbacks は 1 エンドポイントのタスクキュー上で直列にしかアクセスされないため、
+    // RefCell で内部可変性を持たせる。
+    callbacks: RefCell<FrameTransformerCallbacks>,
 }
 
-// コールバックは共有参照 (&) で state にアクセスし、handler は &self
-// (ハンドラ側で同期を要求)、callbacks は Mutex で保護されるため
-// Send / Sync として扱う。内部の ScopedRef はロック下でのみアクセスされ、
-// webrtc の参照カウントはアトミックでスレッドセーフである。
+// C++ 側は state を生ポインタで保持し、1 エンドポイントのタスクキュー上で
+// transform とコールバックの登録・解除を直列に実行する。handler は Send であり、
+// callbacks は直列にしかアクセスされない。ScopedRef が操作する webrtc の参照
+// カウントはアトミックでスレッドセーフであるため、state を別スレッドへ移動しても
+// 安全。
 unsafe impl Send for FrameTransformerHandlerState {}
-unsafe impl Sync for FrameTransformerHandlerState {}
 
 unsafe extern "C" fn frame_transformer_transform(
     frame: *mut ffi::webrtc_TransformableFrameInterface_unique,
@@ -255,13 +245,15 @@ unsafe extern "C" fn frame_transformer_transform(
 /// 対応する delegate が無い場合はフレームが破棄される (Drop)。
 fn deliver_transformed_frame(state: &FrameTransformerHandlerState, frame: TransformableFrame) {
     let ssrc = frame.ssrc();
+    // OnTransformedFrame の呼び出し中に callbacks を借用したままにしないよう、
+    // callback の取り出しだけを借用の範囲に収める。
     let callback = {
-        let guard = state.callbacks.lock().expect("callbacks lock poisoned");
-        guard
+        let callbacks = state.callbacks.borrow();
+        callbacks
             .sink_callbacks
             .get(&ssrc)
             .cloned()
-            .or_else(|| guard.callback.clone())
+            .or_else(|| callbacks.callback.clone())
     };
     match callback {
         Some(callback) => unsafe {
@@ -287,11 +279,8 @@ unsafe extern "C" fn frame_transformer_register_transformed_frame_callback(
     let state = unsafe { &*(user_data as *const FrameTransformerHandlerState) };
     let callback = expect_non_null(callback, "callback");
     let callback = ScopedRef::<TransformedFrameCallbackHandle>::from_raw(callback);
-    state
-        .callbacks
-        .lock()
-        .expect("callbacks lock poisoned")
-        .callback = Some(callback);
+    let mut callbacks = state.callbacks.borrow_mut();
+    callbacks.callback = Some(callback);
 }
 
 unsafe extern "C" fn frame_transformer_register_transformed_frame_sink_callback(
@@ -306,12 +295,8 @@ unsafe extern "C" fn frame_transformer_register_transformed_frame_sink_callback(
     let state = unsafe { &*(user_data as *const FrameTransformerHandlerState) };
     let callback = expect_non_null(callback, "callback");
     let callback = ScopedRef::<TransformedFrameCallbackHandle>::from_raw(callback);
-    state
-        .callbacks
-        .lock()
-        .expect("callbacks lock poisoned")
-        .sink_callbacks
-        .insert(ssrc, callback);
+    let mut callbacks = state.callbacks.borrow_mut();
+    callbacks.sink_callbacks.insert(ssrc, callback);
 }
 
 unsafe extern "C" fn frame_transformer_unregister_transformed_frame_callback(
@@ -322,11 +307,8 @@ unsafe extern "C" fn frame_transformer_unregister_transformed_frame_callback(
         "frame_transformer_unregister_transformed_frame_callback: user_data is null"
     );
     let state = unsafe { &*(user_data as *const FrameTransformerHandlerState) };
-    state
-        .callbacks
-        .lock()
-        .expect("callbacks lock poisoned")
-        .callback = None;
+    let mut callbacks = state.callbacks.borrow_mut();
+    callbacks.callback = None;
 }
 
 unsafe extern "C" fn frame_transformer_unregister_transformed_frame_sink_callback(
@@ -338,12 +320,8 @@ unsafe extern "C" fn frame_transformer_unregister_transformed_frame_sink_callbac
         "frame_transformer_unregister_transformed_frame_sink_callback: user_data is null"
     );
     let state = unsafe { &*(user_data as *const FrameTransformerHandlerState) };
-    state
-        .callbacks
-        .lock()
-        .expect("callbacks lock poisoned")
-        .sink_callbacks
-        .remove(&ssrc);
+    let mut callbacks = state.callbacks.borrow_mut();
+    callbacks.sink_callbacks.remove(&ssrc);
 }
 
 unsafe extern "C" fn frame_transformer_on_destroy(user_data: *mut c_void) {
@@ -359,9 +337,7 @@ unsafe extern "C" fn frame_transformer_on_destroy(user_data: *mut c_void) {
 /// [crate::RtpSender::set_frame_transformer] または [crate::RtpReceiver::set_frame_transformer]
 /// で適用する。
 ///
-/// 1 つの [FrameTransformer] は 1 エンドポイントにだけ設定すること。
-/// 複数エンドポイントで共有した場合のフレーム配送はサポートしない
-/// ([FrameTransformerHandler] の注意を参照)。
+/// 1 エンドポイント内の複数 SSRC (simulcast) は同じ [FrameTransformer] が扱う。
 pub struct FrameTransformer {
     raw_ref: ScopedRef<FrameTransformerHandle>,
 }
@@ -373,7 +349,7 @@ impl FrameTransformer {
     pub fn new_with_handler(handler: Box<dyn FrameTransformerHandler>) -> Self {
         let user_data = Box::into_raw(Box::new(FrameTransformerHandlerState {
             handler,
-            callbacks: Mutex::new(FrameTransformerCallbacks::new()),
+            callbacks: RefCell::new(FrameTransformerCallbacks::new()),
         })) as *mut c_void;
         let cbs = ffi::webrtc_FrameTransformerInterface_cbs {
             Transform: Some(frame_transformer_transform),

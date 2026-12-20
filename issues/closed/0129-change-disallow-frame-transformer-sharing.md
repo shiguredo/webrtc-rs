@@ -1,7 +1,7 @@
 # FrameTransformer の共有を禁止し FrameTransformerHandler の Sync 要求を外す
 
 - Created: 2026-12-20
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-20
 - Branch: feature/change-disallow-frame-transformer-sharing
 - Polished: {YYYY-MM-DD}
 
@@ -47,3 +47,11 @@
 - 既存の `frame_transformer_create_and_drop` が成功する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[CHANGE]` が記載されている
+
+## 解決方法
+
+- `RtpSender::set_frame_transformer` と `RtpReceiver::set_frame_transformer` が `FrameTransformer` を値で受け取るようにし、同じ transformer を複数のエンドポイントへ設定できないようにした
+- `FrameTransformerHandler` のスーパートレイトを `Send` のみにし、`FrameTransformerHandlerState` の `callbacks` を `RefCell` に変更して `Mutex` を削除した
+- `FrameTransformerHandler` と `FrameTransformer` の doc を 1 エンドポイント専用の契約に合わせて更新した
+- `src/tests.rs` に `Sync` でないハンドラを `FrameTransformer::new_with_handler` に渡せることを確認するテストを追加し、`audio_frame_transformer_receives_audio_frames` を値受け取りに追従させた
+- `CHANGES.md` の `## develop` に `[CHANGE]` を追加した

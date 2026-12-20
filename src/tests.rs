@@ -5986,6 +5986,30 @@ fn frame_transformer_create_and_drop() {
 }
 
 #[test]
+fn frame_transformer_accepts_send_only_handler() {
+    /// `Cell` を持ち `Sync` でないハンドラ。
+    struct SendOnlyHandler {
+        /// `transform` が呼ばれた回数を保持する。
+        count: Cell<u32>,
+    }
+
+    impl FrameTransformerHandler for SendOnlyHandler {
+        fn transform(&self, frame: TransformableFrame) -> Option<TransformableFrame> {
+            // `Cell` は `Sync` でないため、このハンドラは `Send` のみを満たす。
+            self.count.set(self.count.get() + 1);
+            Some(frame)
+        }
+    }
+
+    // `FrameTransformerHandler` は `Sync` を要求しないため、
+    // `Sync` でないハンドラをそのまま渡せる。
+    let transformer = FrameTransformer::new_with_handler(Box::new(SendOnlyHandler {
+        count: Cell::new(0),
+    }));
+    drop(transformer);
+}
+
+#[test]
 fn transformable_frame_direction_from_raw() {
     // C 側が公開する Direction の定数と Rust 側の変換が一致していることを確認する。
     assert_eq!(
@@ -6583,8 +6607,8 @@ fn audio_frame_transformer_receives_audio_frames() {
         .expect("送信側の SSRC が決まっていません");
 
     // ネゴシエーションが完了してからフレーム変換を設定する。送受信の全フレームが対象になる。
-    sender.set_frame_transformer(&sender_transformer);
-    receiver.set_frame_transformer(&receiver_transformer);
+    sender.set_frame_transformer(sender_transformer);
+    receiver.set_frame_transformer(receiver_transformer);
 
     // ICE candidate を中継し、両方の PeerConnection が Connected になるまで待つ。
     let mut offer_connected = false;
@@ -6731,8 +6755,6 @@ fn audio_frame_transformer_receives_audio_frames() {
     drop(offer_pc);
     drop(answer_observer);
     drop(offer_observer);
-    drop(receiver_transformer);
-    drop(sender_transformer);
     drop(factory);
     drop(enc_audio);
     drop(dec_audio);
