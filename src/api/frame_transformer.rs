@@ -175,10 +175,10 @@ impl TransformableAudioFrameType {
 ///
 /// [FrameTransformer::new_with_handler] に渡し、送信時はエンコーダーと
 /// パケタイザーの間、受信時はデパケタイザーとデコーダーの間で
-/// エンコード済みフレームを加工できる。このトレイトの実装は
-/// libwebrtc の呼び出しスレッド上で同期実行されるため、
-/// 重い処理は呼び出しスレッド (エンコーダー・ネットワークスレッド) を
-/// ブロックすることに注意する。
+/// エンコード済みフレームを加工できる。[FrameTransformerHandler::transform] は
+/// libwebrtc の呼び出しスレッド上で実行される。重い処理を行う場合は、
+/// `frame` と [TransformedFrameDelivery] を別スレッドへ移し、そのスレッドから
+/// [TransformedFrameDelivery::send] を呼ぶ。
 ///
 /// `transform` は同時に呼ばれない。1 つのハンドラには、1 エンドポイント内の
 /// 複数 SSRC (simulcast) のフレームが渡される。
@@ -187,9 +187,63 @@ pub trait FrameTransformerHandler: Send {
     ///
     /// `frame` は所有権を持って渡され、データは [TransformableFrame::data] で
     /// 取得し [TransformableFrame::set_data] で書き換える。
-    /// 戻り値が `Some` の場合は変換後フレームが送信され、
-    /// `None` の場合はフレームがドロップされる。
-    fn transform(&self, frame: TransformableFrame) -> Option<TransformableFrame>;
+    /// `delivery` はこのフレームの配送先に対応し、変換後フレームは
+    /// [TransformedFrameDelivery::send] で配送する。
+    ///
+    /// 配送先が登録されていないフレームはこのメソッドを呼ばずに破棄される。
+    fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery);
+}
+
+/// 変換後フレームを配送するためのハンドル。
+///
+/// [FrameTransformerHandler::transform] に渡され、変換後フレームを libwebrtc へ
+/// 配送するために使う。
+///
+/// このハンドルは [FrameTransformer] の生存期間中だけ利用すること。
+/// [FrameTransformer] を破棄した後に [TransformedFrameDelivery::send] を
+/// 呼ぶと未定義動作になる。
+#[derive(Clone)]
+pub struct TransformedFrameDelivery {
+    raw_ref: ScopedRef<TransformedFrameCallbackHandle>,
+}
+
+// libwebrtc の TransformedFrameCallback の実装は、OnTransformedFrame が任意の
+// スレッドから呼ばれることを前提にしており、StartShortCircuiting /
+// StopShortCircuiting もロックまたはタスクキューで同期している。
+// 参照カウントは make_ref_counted が生成する RefCountedObject が std::atomic で
+// 操作するため、ハンドルを複数スレッドで共有できる。
+unsafe impl Send for TransformedFrameDelivery {}
+unsafe impl Sync for TransformedFrameDelivery {}
+
+impl TransformedFrameDelivery {
+    /// 変換後フレームを配送する。
+    pub fn send(&self, frame: TransformableFrame) {
+        unsafe {
+            ffi::webrtc_TransformedFrameCallback_OnTransformedFrame(
+                self.raw_ref.as_ptr(),
+                frame.into_raw_unique(),
+            )
+        };
+    }
+
+    /// 以降のフレームで [FrameTransformerHandler::transform] を経由せずに
+    /// 配送するよう要求する。
+    ///
+    /// 要求は非同期に反映されるため、呼び出し直後も
+    /// [FrameTransformerHandler::transform] が呼ばれるフレームがあり得る。
+    /// すでに [FrameTransformerHandler::transform] に渡されたフレームは省略されない。
+    pub fn start_short_circuiting(&self) {
+        unsafe { ffi::webrtc_TransformedFrameCallback_StartShortCircuiting(self.raw_ref.as_ptr()) };
+    }
+
+    /// [TransformedFrameDelivery::start_short_circuiting] による要求を取り消す。
+    ///
+    /// 取り消し後は再び [FrameTransformerHandler::transform] を経由する。
+    /// 取り消しの時点ですでに処理中のフレームは、変換を経由せずに
+    /// 配送されることがある。
+    pub fn stop_short_circuiting(&self) {
+        unsafe { ffi::webrtc_TransformedFrameCallback_StopShortCircuiting(self.raw_ref.as_ptr()) };
+    }
 }
 
 /// 登録された TransformedFrameCallback の集合。
@@ -218,9 +272,10 @@ struct FrameTransformerHandlerState {
 
 // C++ 側は state を生ポインタで保持し、1 エンドポイントのタスクキュー上で
 // transform とコールバックの登録・解除を直列に実行する。handler は Send であり、
-// callbacks は直列にしかアクセスされない。ScopedRef が操作する webrtc の参照
-// カウントはアトミックでスレッドセーフであるため、state を別スレッドへ移動しても
-// 安全。
+// callbacks は直列にしかアクセスされない。transform に渡す配送ハンドルは
+// コールバックの参照だけを保持するため、別スレッドから配送しても callbacks には
+// アクセスしない。ScopedRef が操作する webrtc の参照カウントはアトミックで
+// スレッドセーフであるため、state を別スレッドへ移動しても安全。
 unsafe impl Send for FrameTransformerHandlerState {}
 
 unsafe extern "C" fn frame_transformer_transform(
@@ -234,19 +289,9 @@ unsafe extern "C" fn frame_transformer_transform(
     // frame の所有権は C++ 側から引き継いでいる (unique_ptr を release 済み)。
     let state = unsafe { &*(user_data as *const FrameTransformerHandlerState) };
     let frame = unsafe { TransformableFrame::from_unique_ptr(expect_non_null(frame, "frame")) };
-    if let Some(frame) = state.handler.transform(frame) {
-        deliver_transformed_frame(state, frame);
-    }
-    // None の場合は frame が破棄される (Drop)。
-}
-
-/// 変換後フレームを ssrc に対応する delegate へ配送する。
-///
-/// 対応する delegate が無い場合はフレームが破棄される (Drop)。
-fn deliver_transformed_frame(state: &FrameTransformerHandlerState, frame: TransformableFrame) {
     let ssrc = frame.ssrc();
-    // OnTransformedFrame の呼び出し中に callbacks を借用したままにしないよう、
-    // callback の取り出しだけを借用の範囲に収める。
+    // 配送先コールバックの取得だけを借用の範囲に収め、handler の呼び出し中は
+    // callbacks を借用しない。
     let callback = {
         let callbacks = state.callbacks.borrow();
         callbacks
@@ -255,17 +300,13 @@ fn deliver_transformed_frame(state: &FrameTransformerHandlerState, frame: Transf
             .cloned()
             .or_else(|| callbacks.callback.clone())
     };
-    match callback {
-        Some(callback) => unsafe {
-            ffi::webrtc_TransformedFrameCallback_OnTransformedFrame(
-                callback.as_ptr(),
-                frame.into_raw_unique(),
-            )
-        },
-        None => {
-            // 対応する delegate が無い場合は frame が破棄される (Drop)。
-        }
-    }
+    let Some(callback) = callback else {
+        // 配送先のコールバックが未登録の場合は、transform を呼ばずにフレームを破棄する。
+        return;
+    };
+    state
+        .handler
+        .transform(frame, TransformedFrameDelivery { raw_ref: callback });
 }
 
 unsafe extern "C" fn frame_transformer_register_transformed_frame_callback(
@@ -386,8 +427,7 @@ impl FrameTransformer {
 /// webrtc::TransformableFrameInterface の所有ラッパー。
 ///
 /// エンコード済みフレームの所有権 (unique_ptr) を保持する。
-/// [FrameTransformerHandler] にはこの型を渡し、変換後の配送と破棄は
-/// libwebrtc 側で行う。
+/// [FrameTransformerHandler] の `transform` に渡される。
 ///
 /// 音声フレームは [TransformableAudioFrame] へ、映像フレームは
 /// [TransformableVideoFrame] へ [TryFrom] で変換できる。
