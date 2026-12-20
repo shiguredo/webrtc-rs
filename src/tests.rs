@@ -3394,6 +3394,181 @@ fn rtp_parameters_round_trip() {
 }
 
 #[test]
+fn rtp_packet_info_fields_roundtrip() {
+    let mut info = RtpPacketInfo::new();
+
+    // 生成直後の各フィールドの初期値を確認する。
+    assert_eq!(info.ssrc(), 0);
+    assert_eq!(info.sequence_number(), 0);
+    assert!(info.csrcs().is_empty());
+    assert_eq!(info.rtp_timestamp(), 0);
+    assert_eq!(info.audio_level(), None);
+    assert!(info.absolute_capture_time().is_none());
+    assert_eq!(info.local_capture_clock_offset(), None);
+
+    // スカラーのフィールドが setter と getter で往復することを確認する。
+    info.set_ssrc(0x1234_5678);
+    assert_eq!(info.ssrc(), 0x1234_5678);
+    assert_eq!(
+        info.as_ref().ssrc(),
+        0x1234_5678,
+        "借用ハンドルからも設定した SSRC が読める想定でした"
+    );
+    info.set_sequence_number(0xabcd);
+    assert_eq!(info.sequence_number(), 0xabcd);
+    assert_eq!(info.as_ref().sequence_number(), 0xabcd);
+    info.set_rtp_timestamp(0x0102_0304);
+    assert_eq!(info.rtp_timestamp(), 0x0102_0304);
+    assert_eq!(info.as_ref().rtp_timestamp(), 0x0102_0304);
+
+    // receive_time はマイクロ秒の値として往復することを確認する。
+    info.set_receive_time(1_234_567);
+    assert_eq!(info.receive_time(), 1_234_567);
+    assert_eq!(info.as_ref().receive_time(), 1_234_567);
+
+    // CSRC の一覧が設定した内容と一致することを確認する。
+    info.set_csrcs(&[1, 2, 3]);
+    assert_eq!(info.csrcs(), vec![1, 2, 3]);
+    assert_eq!(info.as_ref().csrcs(), vec![1, 2, 3]);
+    // 空の一覧に置き換えた場合も反映されることを確認する。
+    info.set_csrcs(&[]);
+    assert!(info.csrcs().is_empty());
+
+    // optional のフィールドが値を設定した状態と未設定の状態の両方で往復することを
+    // 確認する。
+    info.set_audio_level(Some(42));
+    assert_eq!(info.audio_level(), Some(42));
+    assert_eq!(info.as_ref().audio_level(), Some(42));
+    info.set_audio_level(None);
+    assert_eq!(info.audio_level(), None);
+    assert_eq!(info.as_ref().audio_level(), None);
+
+    info.set_local_capture_clock_offset(Some(-5_000));
+    assert_eq!(info.local_capture_clock_offset(), Some(-5_000));
+    assert_eq!(info.as_ref().local_capture_clock_offset(), Some(-5_000));
+    info.set_local_capture_clock_offset(None);
+    assert_eq!(info.local_capture_clock_offset(), None);
+    assert_eq!(info.as_ref().local_capture_clock_offset(), None);
+
+    // absolute capture time も設定した値がコピーされて往復することを確認する。
+    let mut capture_time = AbsoluteCaptureTime::new();
+    capture_time.set_absolute_capture_timestamp(0x0000_0001_8000_0000);
+    capture_time.set_estimated_capture_clock_offset(Some(700_000));
+    info.set_absolute_capture_time(Some(&capture_time));
+    let got = info
+        .absolute_capture_time()
+        .expect("absolute capture time が設定されている想定でした");
+    assert_eq!(
+        got.absolute_capture_timestamp(),
+        0x0000_0001_8000_0000,
+        "設定した absolute capture timestamp が読める想定でした"
+    );
+    assert_eq!(got.estimated_capture_clock_offset(), Some(700_000));
+    let got = info
+        .as_ref()
+        .absolute_capture_time()
+        .expect("借用ハンドルからも absolute capture time が読める想定でした");
+    assert_eq!(got.absolute_capture_timestamp(), 0x0000_0001_8000_0000);
+    assert_eq!(got.estimated_capture_clock_offset(), Some(700_000));
+    info.set_absolute_capture_time(None);
+    assert!(info.absolute_capture_time().is_none());
+    assert!(info.as_ref().absolute_capture_time().is_none());
+}
+
+#[test]
+fn rtp_packet_infos_entries() {
+    // 要素が無い場合は空として扱われることを確認する。
+    let empty = RtpPacketInfos::new(Vec::new());
+    assert_eq!(empty.len(), 0);
+    assert!(empty.is_empty());
+    assert!(empty.get(0).is_none());
+    assert!(empty.as_ref().get(0).is_none());
+
+    let mut first = RtpPacketInfo::new();
+    first.set_ssrc(111);
+    first.set_sequence_number(1);
+    first.set_rtp_timestamp(1_000);
+    first.set_receive_time(2_000_000);
+    first.set_csrcs(&[7, 8]);
+    first.set_audio_level(Some(9));
+
+    let mut second = RtpPacketInfo::new();
+    second.set_ssrc(222);
+    second.set_sequence_number(2);
+    second.set_rtp_timestamp(2_000);
+    second.set_receive_time(3_000_000);
+    second.set_local_capture_clock_offset(Some(-1_000));
+
+    // 生成に渡した RtpPacketInfo はここで破棄される。RtpPacketInfos が内容を
+    // コピーして保持しているため、以降も同じ値が読めることを確認する。
+    let infos = RtpPacketInfos::new(vec![first, second]);
+    assert_eq!(infos.len(), 2);
+    assert!(!infos.is_empty());
+
+    let entry = infos
+        .get(0)
+        .expect("0 番目のパケット情報が取得できる想定でした");
+    assert_eq!(entry.ssrc(), 111);
+    assert_eq!(entry.sequence_number(), 1);
+    assert_eq!(entry.rtp_timestamp(), 1_000);
+    assert_eq!(entry.receive_time(), 2_000_000);
+    assert_eq!(entry.csrcs(), vec![7, 8]);
+    assert_eq!(entry.audio_level(), Some(9));
+
+    let entry = infos
+        .get(1)
+        .expect("1 番目のパケット情報が取得できる想定でした");
+    assert_eq!(entry.ssrc(), 222);
+    assert_eq!(entry.sequence_number(), 2);
+    assert_eq!(entry.rtp_timestamp(), 2_000);
+    assert_eq!(entry.receive_time(), 3_000_000);
+    assert!(entry.csrcs().is_empty());
+    assert_eq!(entry.audio_level(), None);
+    assert_eq!(entry.local_capture_clock_offset(), Some(-1_000));
+
+    // 範囲外の index では要素を返さないことを確認する。
+    assert!(infos.get(2).is_none());
+
+    // 借用ハンドル経由でも同じ件数と要素が取得できることを確認する。
+    let infos_ref = infos.as_ref();
+    assert_eq!(infos_ref.len(), 2);
+    assert!(!infos_ref.is_empty());
+    assert_eq!(
+        infos_ref
+            .get(1)
+            .expect("借用ハンドルから 1 番目のパケット情報が取得できる想定でした")
+            .ssrc(),
+        222
+    );
+    assert!(infos_ref.get(2).is_none());
+}
+
+#[test]
+fn absolute_capture_time_roundtrip() {
+    let mut capture_time = AbsoluteCaptureTime::new();
+
+    // 初期値を確認する。
+    assert_eq!(capture_time.absolute_capture_timestamp(), 0);
+    assert_eq!(capture_time.estimated_capture_clock_offset(), None);
+
+    // 2 つのフィールドが setter と getter で往復することを確認する。
+    capture_time.set_absolute_capture_timestamp(0x0000_0002_1234_5678);
+    assert_eq!(
+        capture_time.absolute_capture_timestamp(),
+        0x0000_0002_1234_5678
+    );
+    capture_time.set_estimated_capture_clock_offset(Some(-123_456));
+    assert_eq!(
+        capture_time.estimated_capture_clock_offset(),
+        Some(-123_456)
+    );
+
+    // 未設定に戻せることを確認する。
+    capture_time.set_estimated_capture_clock_offset(None);
+    assert_eq!(capture_time.estimated_capture_clock_offset(), None);
+}
+
+#[test]
 fn rtp_sender_get_set_parameters() {
     let dec_audio = AudioDecoderFactory::builtin();
     let enc_audio = AudioEncoderFactory::builtin();

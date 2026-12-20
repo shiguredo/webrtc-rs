@@ -1520,6 +1520,478 @@ impl Drop for RtpParameters {
     }
 }
 
+/// webrtc::AbsoluteCaptureTime のラッパー。
+///
+/// パケットに含まれる最初の音声または映像フレームをキャプチャした時刻を保持する。
+pub struct AbsoluteCaptureTime {
+    raw: NonNull<ffi::webrtc_AbsoluteCaptureTime>,
+}
+
+unsafe impl Send for AbsoluteCaptureTime {}
+
+impl AbsoluteCaptureTime {
+    /// `absolute_capture_timestamp()` が 0、`estimated_capture_clock_offset()` が
+    /// `None` の状態で生成する。
+    pub fn new() -> Self {
+        let raw = expect_non_null(
+            unsafe { ffi::webrtc_AbsoluteCaptureTime_new() },
+            "webrtc_AbsoluteCaptureTime_new",
+        );
+        Self { raw }
+    }
+
+    /// 借用した値をコピーして生成する。
+    fn copy_from(raw: ConstNonNull<ffi::webrtc_AbsoluteCaptureTime>) -> Self {
+        let mut value = Self::new();
+        value.set_absolute_capture_timestamp(unsafe {
+            ffi::webrtc_AbsoluteCaptureTime_get_absolute_capture_timestamp(raw.as_ptr())
+        });
+        let offset = get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_AbsoluteCaptureTime_get_estimated_capture_clock_offset(
+                raw.as_ptr(),
+                has,
+                out_value,
+            )
+        });
+        value.set_estimated_capture_clock_offset(offset);
+        value
+    }
+
+    /// パケットに含まれる最初の音声または映像フレームをキャプチャした NTP 時刻
+    /// (UQ32.32) を返す。
+    pub fn absolute_capture_timestamp(&self) -> u64 {
+        unsafe { ffi::webrtc_AbsoluteCaptureTime_get_absolute_capture_timestamp(self.raw.as_ptr()) }
+    }
+
+    /// パケットに含まれる最初の音声または映像フレームをキャプチャした NTP 時刻
+    /// (UQ32.32) を設定する。
+    pub fn set_absolute_capture_timestamp(&mut self, absolute_capture_timestamp: u64) {
+        unsafe {
+            ffi::webrtc_AbsoluteCaptureTime_set_absolute_capture_timestamp(
+                self.raw.as_ptr(),
+                absolute_capture_timestamp,
+            )
+        };
+    }
+
+    /// 送信側が推定した、送信側の NTP クロックとキャプチャ側の NTP クロックの差を
+    /// 返す。符号付き 2 の補数の Q32.32 (上位 32 bit が秒、下位 32 bit が小数) で、
+    /// キャプチャ側の NTP クロック = 送信側の NTP クロック + この値 の関係になる。
+    ///
+    /// 送信側がオフセットを推定していない場合は `None` を返す。
+    pub fn estimated_capture_clock_offset(&self) -> Option<i64> {
+        get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_AbsoluteCaptureTime_get_estimated_capture_clock_offset(
+                self.raw.as_ptr(),
+                has,
+                out_value,
+            )
+        })
+    }
+
+    /// 送信側が推定した、送信側の NTP クロックとキャプチャ側の NTP クロックの差を
+    /// 設定する。符号付き 2 の補数の Q32.32 (上位 32 bit が秒、下位 32 bit が小数) で、
+    /// キャプチャ側の NTP クロック = 送信側の NTP クロック + この値 の関係になる。
+    ///
+    /// `None` を指定すると未設定にする。
+    pub fn set_estimated_capture_clock_offset(
+        &mut self,
+        estimated_capture_clock_offset: Option<i64>,
+    ) {
+        set_optional_scalar(estimated_capture_clock_offset, |has, value| unsafe {
+            ffi::webrtc_AbsoluteCaptureTime_set_estimated_capture_clock_offset(
+                self.raw.as_ptr(),
+                has,
+                value,
+            )
+        });
+    }
+}
+
+impl Default for AbsoluteCaptureTime {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for AbsoluteCaptureTime {
+    fn drop(&mut self) {
+        unsafe { ffi::webrtc_AbsoluteCaptureTime_delete(self.raw.as_ptr()) };
+    }
+}
+
+/// webrtc::RtpPacketInfo のラッパー。
+///
+/// 音声・映像フレームを組み立てるのに使った RTP パケット 1 個分の情報を保持する。
+pub struct RtpPacketInfo {
+    raw: NonNull<ffi::webrtc_RtpPacketInfo>,
+}
+
+unsafe impl Send for RtpPacketInfo {}
+
+impl RtpPacketInfo {
+    /// 各フィールドを初期値にしたパケット情報を生成する。
+    ///
+    /// `ssrc()` / `sequence_number()` / `rtp_timestamp()` は 0、`csrcs()` は空、
+    /// `audio_level()` / `absolute_capture_time()` / `local_capture_clock_offset()`
+    /// は `None` になる。
+    pub fn new() -> Self {
+        let raw = expect_non_null(
+            unsafe { ffi::webrtc_RtpPacketInfo_new() },
+            "webrtc_RtpPacketInfo_new",
+        );
+        Self { raw }
+    }
+
+    /// 借用ハンドルを返す。
+    pub fn as_ref(&self) -> RtpPacketInfoRef<'_> {
+        RtpPacketInfoRef::from_raw(ConstNonNull::from(self.raw))
+    }
+
+    /// SSRC を返す。
+    pub fn ssrc(&self) -> u32 {
+        self.as_ref().ssrc()
+    }
+
+    /// SSRC を設定する。
+    pub fn set_ssrc(&mut self, value: u32) {
+        unsafe { ffi::webrtc_RtpPacketInfo_set_ssrc(self.raw.as_ptr(), value) };
+    }
+
+    /// シーケンス番号を返す。
+    pub fn sequence_number(&self) -> u16 {
+        self.as_ref().sequence_number()
+    }
+
+    /// シーケンス番号を設定する。
+    pub fn set_sequence_number(&mut self, value: u16) {
+        unsafe { ffi::webrtc_RtpPacketInfo_set_sequence_number(self.raw.as_ptr(), value) };
+    }
+
+    /// CSRC の一覧を返す。
+    ///
+    /// 値はコピーして返す。
+    pub fn csrcs(&self) -> Vec<u32> {
+        self.as_ref().csrcs()
+    }
+
+    /// CSRC の一覧を設定する。
+    pub fn set_csrcs(&mut self, value: &[u32]) {
+        let raw = expect_non_null(
+            unsafe { ffi::webrtc_uint32_vector_new(0) },
+            "webrtc_uint32_vector_new",
+        );
+        for csrc in value {
+            unsafe { ffi::webrtc_uint32_vector_push_back_value(raw.as_ptr(), *csrc) };
+        }
+        unsafe { ffi::webrtc_RtpPacketInfo_set_csrcs(self.raw.as_ptr(), raw.as_ptr()) };
+        unsafe { ffi::webrtc_uint32_vector_delete(raw.as_ptr()) };
+    }
+
+    /// RTP タイムスタンプを返す。
+    pub fn rtp_timestamp(&self) -> u32 {
+        self.as_ref().rtp_timestamp()
+    }
+
+    /// RTP タイムスタンプを設定する。
+    pub fn set_rtp_timestamp(&mut self, value: u32) {
+        unsafe { ffi::webrtc_RtpPacketInfo_set_rtp_timestamp(self.raw.as_ptr(), value) };
+    }
+
+    /// パケットを受信した時刻 (マイクロ秒) を返す。
+    pub fn receive_time(&self) -> i64 {
+        self.as_ref().receive_time()
+    }
+
+    /// パケットを受信した時刻 (マイクロ秒) を設定する。
+    pub fn set_receive_time(&mut self, value: i64) {
+        unsafe { ffi::webrtc_RtpPacketInfo_set_receive_time(self.raw.as_ptr(), value) };
+    }
+
+    /// audio level ヘッダー拡張の値 (dBov) を返す。
+    ///
+    /// ヘッダー拡張が無い場合は `None` を返す。
+    pub fn audio_level(&self) -> Option<u8> {
+        self.as_ref().audio_level()
+    }
+
+    /// audio level ヘッダー拡張の値 (dBov) を設定する。
+    ///
+    /// 値は 0 から 127 の範囲で指定する。`None` を指定すると未設定にする。
+    pub fn set_audio_level(&mut self, value: Option<u8>) {
+        set_optional_scalar(value, |has, value_ptr| unsafe {
+            ffi::webrtc_RtpPacketInfo_set_audio_level(self.raw.as_ptr(), has, value_ptr)
+        });
+    }
+
+    /// absolute capture time ヘッダー拡張の値を返す。
+    ///
+    /// ヘッダー拡張が無い場合は `None` を返す。
+    pub fn absolute_capture_time(&self) -> Option<AbsoluteCaptureTime> {
+        self.as_ref().absolute_capture_time()
+    }
+
+    /// absolute capture time ヘッダー拡張の値を設定する。
+    ///
+    /// `None` を指定すると未設定にする。値をコピーして保持するため、呼び出し後に
+    /// `value` を破棄してよい。
+    pub fn set_absolute_capture_time(&mut self, value: Option<&AbsoluteCaptureTime>) {
+        set_optional_object(
+            value,
+            |capture_time| capture_time.raw.as_ptr(),
+            |has, capture_time| unsafe {
+                ffi::webrtc_RtpPacketInfo_set_absolute_capture_time(
+                    self.raw.as_ptr(),
+                    has,
+                    capture_time,
+                )
+            },
+        );
+    }
+
+    /// ローカルクロックとキャプチャ側クロックの差 (マイクロ秒) を返す。
+    ///
+    /// [AbsoluteCaptureTime::estimated_capture_clock_offset] がリモートの送信側と
+    /// キャプチャ側の差を表すのに対し、こちらはローカルとキャプチャ側の差を表し、
+    /// キャプチャ側のクロック = ローカルのクロック + この値 の関係になる。
+    /// 値が無い場合は `None` を返す。
+    pub fn local_capture_clock_offset(&self) -> Option<i64> {
+        self.as_ref().local_capture_clock_offset()
+    }
+
+    /// ローカルクロックとキャプチャ側クロックの差 (マイクロ秒) を設定する。
+    ///
+    /// `None` を指定すると未設定にする。
+    pub fn set_local_capture_clock_offset(&mut self, value: Option<i64>) {
+        set_optional_scalar(value, |has, value_ptr| unsafe {
+            ffi::webrtc_RtpPacketInfo_set_local_capture_clock_offset(
+                self.raw.as_ptr(),
+                has,
+                value_ptr,
+            )
+        });
+    }
+
+    fn as_ptr(&self) -> *mut ffi::webrtc_RtpPacketInfo {
+        self.raw.as_ptr()
+    }
+}
+
+impl Default for RtpPacketInfo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for RtpPacketInfo {
+    fn drop(&mut self) {
+        unsafe { ffi::webrtc_RtpPacketInfo_delete(self.raw.as_ptr()) };
+    }
+}
+
+/// webrtc::RtpPacketInfo の借用ラッパー。
+#[derive(Clone, Copy)]
+pub struct RtpPacketInfoRef<'a> {
+    raw: ConstNonNull<ffi::webrtc_RtpPacketInfo>,
+    _marker: PhantomData<&'a ffi::webrtc_RtpPacketInfo>,
+}
+
+unsafe impl<'a> Send for RtpPacketInfoRef<'a> {}
+
+impl<'a> RtpPacketInfoRef<'a> {
+    pub(crate) fn from_raw(raw: ConstNonNull<ffi::webrtc_RtpPacketInfo>) -> Self {
+        Self {
+            raw,
+            _marker: PhantomData,
+        }
+    }
+
+    /// SSRC を返す。
+    pub fn ssrc(&self) -> u32 {
+        unsafe { ffi::webrtc_RtpPacketInfo_ssrc(self.raw.as_ptr()) }
+    }
+
+    /// シーケンス番号を返す。
+    pub fn sequence_number(&self) -> u16 {
+        unsafe { ffi::webrtc_RtpPacketInfo_sequence_number(self.raw.as_ptr()) }
+    }
+
+    /// CSRC の一覧を返す。
+    ///
+    /// 値はコピーして返す。
+    pub fn csrcs(&self) -> Vec<u32> {
+        let raw = expect_non_null_const(
+            unsafe { ffi::webrtc_RtpPacketInfo_csrcs(self.raw.as_ptr()) },
+            "webrtc_RtpPacketInfo_csrcs",
+        );
+        let len = unsafe { ffi::webrtc_uint32_vector_size(raw.as_ptr()) }.max(0);
+        let mut csrcs = Vec::new();
+        for index in 0..len {
+            let value = expect_non_null_const(
+                unsafe { ffi::webrtc_uint32_vector_get_const(raw.as_ptr(), index) },
+                "webrtc_uint32_vector_get_const",
+            );
+            csrcs.push(unsafe { ffi::webrtc_uint32_value(value.as_ptr()) });
+        }
+        csrcs
+    }
+
+    /// RTP タイムスタンプを返す。
+    pub fn rtp_timestamp(&self) -> u32 {
+        unsafe { ffi::webrtc_RtpPacketInfo_rtp_timestamp(self.raw.as_ptr()) }
+    }
+
+    /// パケットを受信した時刻 (マイクロ秒) を返す。
+    pub fn receive_time(&self) -> i64 {
+        unsafe { ffi::webrtc_RtpPacketInfo_receive_time(self.raw.as_ptr()) }
+    }
+
+    /// audio level ヘッダー拡張の値 (dBov) を返す。
+    ///
+    /// ヘッダー拡張が無い場合は `None` を返す。
+    pub fn audio_level(&self) -> Option<u8> {
+        get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_RtpPacketInfo_audio_level(self.raw.as_ptr(), has, out_value)
+        })
+    }
+
+    /// absolute capture time ヘッダー拡張の値のコピーを返す。
+    ///
+    /// ヘッダー拡張が無い場合は `None` を返す。
+    pub fn absolute_capture_time(&self) -> Option<AbsoluteCaptureTime> {
+        get_optional_ptr_const(
+            "webrtc_RtpPacketInfo_absolute_capture_time",
+            |has, out_value| unsafe {
+                ffi::webrtc_RtpPacketInfo_absolute_capture_time(self.raw.as_ptr(), has, out_value)
+            },
+        )
+        .map(AbsoluteCaptureTime::copy_from)
+    }
+
+    /// ローカルクロックとキャプチャ側クロックの差 (マイクロ秒) を返す。
+    ///
+    /// [AbsoluteCaptureTime::estimated_capture_clock_offset] がリモートの送信側と
+    /// キャプチャ側の差を表すのに対し、こちらはローカルとキャプチャ側の差を表し、
+    /// キャプチャ側のクロック = ローカルのクロック + この値 の関係になる。
+    /// 値が無い場合は `None` を返す。
+    pub fn local_capture_clock_offset(&self) -> Option<i64> {
+        get_optional_scalar(|has, out_value| unsafe {
+            ffi::webrtc_RtpPacketInfo_local_capture_clock_offset(self.raw.as_ptr(), has, out_value)
+        })
+    }
+}
+
+/// webrtc::RtpPacketInfos のラッパー。
+///
+/// フレームを組み立てた RTP パケットの [RtpPacketInfo] を保持する。
+pub struct RtpPacketInfos {
+    raw: NonNull<ffi::webrtc_RtpPacketInfos>,
+}
+
+unsafe impl Send for RtpPacketInfos {}
+
+impl RtpPacketInfos {
+    /// パケット情報の一覧から生成する。
+    ///
+    /// `entries` の内容をコピーして保持する。`entries` の所有権はこの関数へ移り、
+    /// 関数の終了時に破棄される。
+    pub fn new(entries: Vec<RtpPacketInfo>) -> Self {
+        let vector = expect_non_null(
+            unsafe { ffi::webrtc_RtpPacketInfo_vector_new(0) },
+            "webrtc_RtpPacketInfo_vector_new",
+        );
+        for entry in &entries {
+            unsafe { ffi::webrtc_RtpPacketInfo_vector_push_back(vector.as_ptr(), entry.as_ptr()) };
+        }
+        let raw = unsafe { ffi::webrtc_RtpPacketInfos_new(vector.as_ptr()) };
+        // webrtc_RtpPacketInfos_new は entries の内容をコピーするため、作業用の vector
+        // はこの時点で不要になる。
+        unsafe { ffi::webrtc_RtpPacketInfo_vector_delete(vector.as_ptr()) };
+        Self {
+            raw: expect_non_null(raw, "webrtc_RtpPacketInfos_new"),
+        }
+    }
+
+    /// 借用ハンドルを返す。
+    pub fn as_ref(&self) -> RtpPacketInfosRef<'_> {
+        RtpPacketInfosRef::from_raw(ConstNonNull::from(self.raw))
+    }
+
+    /// パケット情報の個数を返す。
+    pub fn len(&self) -> usize {
+        self.as_ref().len()
+    }
+
+    /// パケット情報が 1 個も無い場合は `true` を返す。
+    pub fn is_empty(&self) -> bool {
+        self.as_ref().is_empty()
+    }
+
+    /// `index` 番目のパケット情報を返す。
+    ///
+    /// 範囲外の `index` を指定した場合は `None` を返す。
+    pub fn get(&self, index: usize) -> Option<RtpPacketInfoRef<'_>> {
+        self.as_ref().get(index)
+    }
+}
+
+impl Drop for RtpPacketInfos {
+    fn drop(&mut self) {
+        unsafe { ffi::webrtc_RtpPacketInfos_delete(self.raw.as_ptr()) };
+    }
+}
+
+/// webrtc::RtpPacketInfos の借用ラッパー。
+#[derive(Clone, Copy)]
+pub struct RtpPacketInfosRef<'a> {
+    raw: ConstNonNull<ffi::webrtc_RtpPacketInfos>,
+    _marker: PhantomData<&'a ffi::webrtc_RtpPacketInfos>,
+}
+
+unsafe impl<'a> Send for RtpPacketInfosRef<'a> {}
+
+impl<'a> RtpPacketInfosRef<'a> {
+    pub(crate) fn from_raw(raw: ConstNonNull<ffi::webrtc_RtpPacketInfos>) -> Self {
+        Self {
+            raw,
+            _marker: PhantomData,
+        }
+    }
+
+    /// パケット情報の個数を返す。
+    pub fn len(&self) -> usize {
+        let len = unsafe { ffi::webrtc_RtpPacketInfos_size(self.raw.as_ptr()) };
+        len.max(0) as usize
+    }
+
+    /// パケット情報が 1 個も無い場合は `true` を返す。
+    pub fn is_empty(&self) -> bool {
+        unsafe { ffi::webrtc_RtpPacketInfos_empty(self.raw.as_ptr()) != 0 }
+    }
+
+    /// `index` 番目のパケット情報を返す。
+    ///
+    /// 範囲外の `index` を指定した場合は `None` を返す。
+    pub fn get(&self, index: usize) -> Option<RtpPacketInfoRef<'a>> {
+        if index >= self.len() {
+            return None;
+        }
+        let raw = unsafe { ffi::webrtc_RtpPacketInfos_get(self.raw.as_ptr(), index as i32) };
+        Some(RtpPacketInfoRef::from_raw(expect_non_null_const(
+            raw,
+            "webrtc_RtpPacketInfos_get",
+        )))
+    }
+
+    /// FFI に渡す生ポインタを返す。
+    ///
+    /// 返したポインタは `self` の生存中のみ有効である。呼び出し側が解放しては
+    /// ならない。
+    pub fn as_ptr(&self) -> *const ffi::webrtc_RtpPacketInfos {
+        self.raw.as_ptr()
+    }
+}
+
 // 安全性: 所有ポインタは drop 時に解放されるだけで共有状態を持たない。
 /// RtpTransceiverDirection のラッパー。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
