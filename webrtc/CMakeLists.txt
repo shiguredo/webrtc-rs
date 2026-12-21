@@ -453,6 +453,9 @@ add_library(webrtc_c
     src/webrtc_c/api/set_local_description_observer_interface.cc
     src/webrtc_c/api/set_remote_description_observer_interface.cc
     src/webrtc_c/api/rtc_event_log.cc
+    src/webrtc_c/api/rtp_headers.cc
+    src/webrtc_c/api/rtp_packet_info.cc
+    src/webrtc_c/api/rtp_packet_infos.cc
     src/webrtc_c/api/rtp_parameters.cc
     src/webrtc_c/api/rtp_receiver_interface.cc
     src/webrtc_c/api/rtp_sender_interface.cc

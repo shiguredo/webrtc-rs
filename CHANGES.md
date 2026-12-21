@@ -47,6 +47,11 @@
   - `TransformedFrameDelivery` に `start_short_circuiting` / `stop_short_circuiting` を追加する
   - webrtc_c に `webrtc_TransformedFrameCallback_StartShortCircuiting` / `webrtc_TransformedFrameCallback_StopShortCircuiting` を追加する
   - @melpon
+- [ADD] `RtpPacketInfo` / `RtpPacketInfos` / `AbsoluteCaptureTime` を追加する
+  - 音声・映像フレームを組み立てた RTP パケットの情報を保持する型を追加し、各フィールドを読み書きできるようにする
+  - `RtpPacketInfos::new` で `RtpPacketInfo` のベクタから生成でき、`len` / `is_empty` / `get` で要素を参照できる
+  - webrtc_c に `webrtc_RtpPacketInfo` / `webrtc_RtpPacketInfos` / `webrtc_AbsoluteCaptureTime` を追加する
+  - @melpon
 
 ## 0.160.0
 

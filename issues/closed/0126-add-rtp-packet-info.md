@@ -1,7 +1,7 @@
 # RtpPacketInfos と RtpPacketInfo を C API で公開する
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-21
 - Branch: feature/add-rtp-packet-info
 - Polished: {YYYY-MM-DD}
 
@@ -51,3 +51,16 @@ webrtc-rs はこれらの型を公開していないため、フレームに付�
 - `src/tests.rs` に、`RtpPacketInfo` の各フィールドの往復、`RtpPacketInfos` の件数と要素の取得、`AbsoluteCaptureTime` の往復を確認するテストを追加する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[ADD]` が記載されている
+
+## 解決方法
+
+- webrtc_c に `webrtc_RtpPacketInfo` / `webrtc_RtpPacketInfos` / `webrtc_AbsoluteCaptureTime` を追加した
+  - `webrtc_RtpPacketInfo` は生成・破棄と各フィールドの getter / setter を持ち、`csrcs` は `webrtc_uint32_vector` の借用を返す
+  - `webrtc_RtpPacketInfos` は `webrtc_RtpPacketInfo_vector` から生成でき、`size` / `empty` / `get` を持つ
+  - `webrtc_AbsoluteCaptureTime` は `absolute_capture_timestamp` と `estimated_capture_clock_offset` の getter / setter を持つ
+- Rust に `RtpPacketInfo` / `RtpPacketInfoRef` / `AbsoluteCaptureTime` / `RtpPacketInfos` / `RtpPacketInfosRef` を追加した
+  - `RtpPacketInfo::new()` と setter でパケット情報を組み立て、getter で読み出せる
+  - `RtpPacketInfos::new(entries: Vec<RtpPacketInfo>)` で生成し、`len` / `is_empty` / `get` で要素を取得できる
+- `src/tests.rs` に `RtpPacketInfo` の各フィールドの往復、`RtpPacketInfos` の件数と要素の取得、`AbsoluteCaptureTime` の往復を確認するテストを追加した
+- `CHANGES.md` の `## develop` に `[ADD]` を追加した
+- `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功した
