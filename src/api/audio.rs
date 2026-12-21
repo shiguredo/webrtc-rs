@@ -12,7 +12,7 @@ use crate::helper::ref_count::{
 use crate::rtc_base::{Buffer, BufferRefMut, BufferS16RefMut};
 use crate::{
     CodecParameterMapRef, CodecParameterMapRefMut, CxxString, CxxStringRef, EnvironmentRef, Error,
-    MediaStreamTrack, RawBufferWriter, Result, ScopedRef, ffi,
+    MediaStreamTrack, RawBufferWriter, Result, RtpPacketInfosRef, ScopedRef, ffi,
 };
 use std::marker::PhantomData;
 use std::os::raw::c_void;
@@ -354,6 +354,24 @@ impl Clone for AudioTrack {
 /// 音声データを受信するためのコールバックハンドラ。
 pub trait AudioTrackSinkHandler: Send {
     /// 音声データを受信した際に呼ばれる。
+    ///
+    /// `audio_data` は PCM 音声サンプルを格納したバイト列である。長さは
+    /// `number_of_frames * number_of_channels * bits_per_sample / 8` バイトになる。
+    ///
+    /// `bits_per_sample` は 1 サンプルあたりのビット数である。
+    ///
+    /// `sample_rate` はサンプリングレート (Hz) である。
+    ///
+    /// `number_of_channels` はチャンネル数である。
+    ///
+    /// `number_of_frames` は 1 チャンネルあたりのフレーム数である。
+    ///
+    /// `absolute_capture_timestamp_ms` は音声フレームがキャプチャされた時刻 (ミリ秒) で、
+    /// 時刻が無い場合は `None` になる。
+    ///
+    /// `packet_infos` はこの音声フレームを組み立てた RTP パケットの情報である。
+    /// 音声サンプルが RTP パケット由来でない場合は空になる。
+    #[expect(clippy::too_many_arguments)]
     fn on_data(
         &mut self,
         audio_data: &[u8],
@@ -361,6 +379,8 @@ pub trait AudioTrackSinkHandler: Send {
         sample_rate: i32,
         number_of_channels: usize,
         number_of_frames: usize,
+        absolute_capture_timestamp_ms: Option<i64>,
+        packet_infos: RtpPacketInfosRef<'_>,
     );
 }
 
@@ -372,6 +392,9 @@ unsafe extern "C" fn audio_track_sink_on_data(
     sample_rate: i32,
     number_of_channels: usize,
     number_of_frames: usize,
+    has_absolute_capture_timestamp_ms: i32,
+    absolute_capture_timestamp_ms: i64,
+    packet_infos: *const ffi::webrtc_RtpPacketInfos,
     user_data: *mut c_void,
 ) {
     let state = unsafe { &mut *(user_data as *mut AudioTrackSinkHandlerState) };
@@ -381,12 +404,22 @@ unsafe extern "C" fn audio_track_sink_on_data(
     } else {
         unsafe { std::slice::from_raw_parts(audio_data as *const u8, byte_len) }
     };
+    let absolute_capture_timestamp_ms = if has_absolute_capture_timestamp_ms != 0 {
+        Some(absolute_capture_timestamp_ms)
+    } else {
+        None
+    };
+    let packet_infos =
+        expect_non_null_const(packet_infos, "audio_track_sink_on_data (packet_infos)");
+    let packet_infos = RtpPacketInfosRef::from_raw(packet_infos);
     state.handler.on_data(
         data,
         bits_per_sample,
         sample_rate,
         number_of_channels,
         number_of_frames,
+        absolute_capture_timestamp_ms,
+        packet_infos,
     );
 }
 
@@ -428,6 +461,77 @@ impl AudioTrackSink {
 impl Drop for AudioTrackSink {
     fn drop(&mut self) {
         unsafe { ffi::webrtc_AudioTrackSinkInterface_delete(self.raw.as_ptr()) };
+    }
+}
+
+/// webrtc::AudioTrackSinkInterface へのライフタイムを持たないポインタ。
+///
+/// C++ 側が所有する sink を非所有で保持するためのハンドルである。この型は
+/// 指す先の生存期間を保証しないため、呼び出し側が有効であることを保証すること。
+#[derive(Debug, Clone, Copy)]
+pub struct AudioTrackSinkPtr {
+    raw: NonNull<ffi::webrtc_AudioTrackSinkInterface>,
+}
+
+unsafe impl Send for AudioTrackSinkPtr {}
+
+impl AudioTrackSinkPtr {
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(crate) fn from_raw(raw: NonNull<ffi::webrtc_AudioTrackSinkInterface>) -> Self {
+        Self { raw }
+    }
+
+    /// 音声データを sink へ流す。
+    ///
+    /// `audio_data` は PCM 音声サンプルを格納したバイト列である。
+    ///
+    /// `bits_per_sample` は 1 サンプルあたりのビット数である。
+    ///
+    /// `sample_rate` はサンプリングレート (Hz) である。
+    ///
+    /// `number_of_channels` はチャンネル数である。
+    ///
+    /// `number_of_frames` は 1 チャンネルあたりのフレーム数である。
+    ///
+    /// `absolute_capture_timestamp_ms` は音声フレームがキャプチャされた時刻 (ミリ秒) である。
+    /// `None` の場合は時刻を指定しない。
+    ///
+    /// `packet_infos` はこの音声フレームを組み立てた RTP パケットの情報である。
+    ///
+    /// # Safety
+    ///
+    /// `self` が指す sink が破棄されていない必要がある。
+    /// `audio_data` の長さは `number_of_frames * number_of_channels * bits_per_sample / 8`
+    /// バイト以上である必要がある。
+    #[expect(clippy::too_many_arguments)]
+    pub unsafe fn on_data(
+        &self,
+        audio_data: &[u8],
+        bits_per_sample: i32,
+        sample_rate: i32,
+        number_of_channels: usize,
+        number_of_frames: usize,
+        absolute_capture_timestamp_ms: Option<i64>,
+        packet_infos: RtpPacketInfosRef<'_>,
+    ) {
+        let (has_absolute_capture_timestamp_ms, absolute_capture_timestamp_ms_value) =
+            match absolute_capture_timestamp_ms {
+                Some(value) => (1, value),
+                None => (0, 0),
+            };
+        unsafe {
+            ffi::webrtc_AudioTrackSinkInterface_OnData(
+                self.raw.as_ptr(),
+                audio_data.as_ptr().cast(),
+                bits_per_sample,
+                sample_rate,
+                number_of_channels,
+                number_of_frames,
+                has_absolute_capture_timestamp_ms,
+                absolute_capture_timestamp_ms_value,
+                packet_infos.as_ptr(),
+            );
+        }
     }
 }
 

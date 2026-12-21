@@ -3500,6 +3500,150 @@ fn rtp_packet_infos_entries() {
 }
 
 #[test]
+fn audio_track_sink_receives_packet_infos_and_timestamp() {
+    /// ハンドラが受け取った値。
+    struct ObservedAudio {
+        /// 受け取った absolute capture timestamp (ミリ秒)。
+        absolute_capture_timestamp_ms: Option<i64>,
+        /// 受け取った RtpPacketInfos の個数。
+        packet_infos_len: usize,
+        /// 受け取った RtpPacketInfos が空だったかどうか。
+        packet_infos_empty: bool,
+        /// 受け取った先頭の RtpPacketInfo の SSRC。
+        first_ssrc: Option<u32>,
+        /// 受け取った先頭の RtpPacketInfo のシーケンス番号。
+        first_sequence_number: Option<u16>,
+    }
+
+    /// 受け取った値を記録するハンドラ。
+    struct RecordingAudioTrackSinkHandler {
+        /// 受け取った値をテストへ送るチャネル。
+        tx: mpsc::Sender<ObservedAudio>,
+    }
+
+    impl AudioTrackSinkHandler for RecordingAudioTrackSinkHandler {
+        fn on_data(
+            &mut self,
+            _audio_data: &[u8],
+            _bits_per_sample: i32,
+            _sample_rate: i32,
+            _number_of_channels: usize,
+            _number_of_frames: usize,
+            absolute_capture_timestamp_ms: Option<i64>,
+            packet_infos: RtpPacketInfosRef<'_>,
+        ) {
+            let first = packet_infos.get(0);
+            self.tx
+                .send(ObservedAudio {
+                    absolute_capture_timestamp_ms,
+                    packet_infos_len: packet_infos.len(),
+                    packet_infos_empty: packet_infos.is_empty(),
+                    first_ssrc: first.map(|info| info.ssrc()),
+                    first_sequence_number: first.map(|info| info.sequence_number()),
+                })
+                .expect("観測結果の送信に失敗しました");
+        }
+    }
+
+    let (tx, rx) = mpsc::channel();
+    let sink = AudioTrackSink::new_with_handler(Box::new(RecordingAudioTrackSinkHandler { tx }));
+    let sink_ptr = AudioTrackSinkPtr::from_raw(
+        NonNull::new(sink.as_ptr()).expect("AudioTrackSink のポインタが null でした"),
+    );
+
+    let mut info = RtpPacketInfo::new();
+    info.set_ssrc(0x1234_5678);
+    info.set_sequence_number(0x0042);
+    let infos = RtpPacketInfos::new(vec![info]);
+    let empty_infos = RtpPacketInfos::new(Vec::new());
+    let audio_data = vec![0u8; 960];
+
+    // タイムスタンプと RtpPacketInfos を指定して送出する。
+    // Safety: sink はこのスコープの間ずっと生きている。
+    unsafe {
+        sink_ptr.on_data(
+            &audio_data,
+            16,
+            48_000,
+            1,
+            480,
+            Some(1_700_000_000_000),
+            infos.as_ref(),
+        );
+    }
+    // 空の RtpPacketInfos を指定して送出する。
+    // Safety: sink はこのスコープの間ずっと生きている。
+    unsafe {
+        sink_ptr.on_data(
+            &audio_data,
+            16,
+            48_000,
+            1,
+            480,
+            Some(1_700_000_000_001),
+            empty_infos.as_ref(),
+        );
+    }
+    // タイムスタンプを指定せずに送出する。
+    // Safety: sink はこのスコープの間ずっと生きている。
+    unsafe {
+        sink_ptr.on_data(&audio_data, 16, 48_000, 1, 480, None, empty_infos.as_ref());
+    }
+
+    let observed: Vec<ObservedAudio> = rx.try_iter().collect();
+    assert_eq!(
+        observed.len(),
+        3,
+        "送出した回数だけハンドラが呼ばれる想定でした"
+    );
+
+    // タイムスタンプと RtpPacketInfos を指定した場合に同じ値が観測されることを確認する。
+    assert_eq!(
+        observed[0].absolute_capture_timestamp_ms,
+        Some(1_700_000_000_000),
+        "指定したタイムスタンプがそのまま観測される想定でした"
+    );
+    assert_eq!(
+        observed[0].packet_infos_len, 1,
+        "指定した RtpPacketInfos の個数が観測される想定でした"
+    );
+    assert!(
+        !observed[0].packet_infos_empty,
+        "要素のある RtpPacketInfos が空として観測されました"
+    );
+    assert_eq!(
+        observed[0].first_ssrc,
+        Some(0x1234_5678),
+        "指定した SSRC がそのまま観測される想定でした"
+    );
+    assert_eq!(
+        observed[0].first_sequence_number,
+        Some(0x0042),
+        "指定したシーケンス番号がそのまま観測される想定でした"
+    );
+
+    // 空の RtpPacketInfos を指定した場合に空として観測されることを確認する。
+    assert_eq!(
+        observed[1].packet_infos_len, 0,
+        "空の RtpPacketInfos の個数が 0 として観測される想定でした"
+    );
+    assert!(
+        observed[1].packet_infos_empty,
+        "空の RtpPacketInfos が空として観測されませんでした"
+    );
+    assert_eq!(
+        observed[1].first_ssrc, None,
+        "空の RtpPacketInfos から要素が取得できない想定でした"
+    );
+
+    // タイムスタンプを指定しない場合に None として観測されることを確認する。
+    assert_eq!(
+        observed[2].absolute_capture_timestamp_ms, None,
+        "タイムスタンプを指定しない場合に None として観測される想定でした"
+    );
+}
+
+#[test]
 fn absolute_capture_time_roundtrip() {
     let mut capture_time = AbsoluteCaptureTime::new();
 

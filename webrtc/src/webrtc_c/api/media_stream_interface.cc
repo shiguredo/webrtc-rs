@@ -4,11 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>  // IWYU pragma: keep
 
 // WebRTC
 #include <api/media_stream_interface.h>
+#include <api/rtp_packet_infos.h>
 #include <api/scoped_refptr.h>
 #include <api/video/video_frame.h>
 #include <api/video/video_sink_interface.h>
@@ -17,6 +19,8 @@
 #include "../common.h"
 #include "../common.impl.h"
 #include "../std.h"
+#include "../std.impl.h"
+#include "rtp_packet_infos.h"
 #include "video/video_sink_interface.h"
 #include "video/video_source_interface.h"
 
@@ -153,9 +157,20 @@ class AudioTrackSinkInterfaceImpl : public webrtc::AudioTrackSinkInterface {
               int bits_per_sample,
               int sample_rate,
               size_t number_of_channels,
-              size_t number_of_frames) override {
-    cbs_.OnData(audio_data, bits_per_sample, sample_rate, number_of_channels,
-                number_of_frames, user_data_);
+              size_t number_of_frames,
+              std::optional<int64_t> absolute_capture_timestamp_ms,
+              const webrtc::RtpPacketInfos& packet_infos) override {
+    int has_absolute_capture_timestamp_ms = 0;
+    int64_t absolute_capture_timestamp_ms_value = 0;
+    webrtc_c::OptionalGet(absolute_capture_timestamp_ms,
+                          &has_absolute_capture_timestamp_ms,
+                          &absolute_capture_timestamp_ms_value);
+    cbs_.OnData(
+        audio_data, bits_per_sample, sample_rate, number_of_channels,
+        number_of_frames, has_absolute_capture_timestamp_ms,
+        absolute_capture_timestamp_ms_value,
+        reinterpret_cast<const struct webrtc_RtpPacketInfos*>(&packet_infos),
+        user_data_);
   }
 
  private:
@@ -176,6 +191,30 @@ WEBRTC_EXPORT void webrtc_AudioTrackSinkInterface_delete(
     struct webrtc_AudioTrackSinkInterface* self) {
   auto sink = reinterpret_cast<AudioTrackSinkInterfaceImpl*>(self);
   delete sink;
+}
+
+WEBRTC_EXPORT void webrtc_AudioTrackSinkInterface_OnData(
+    struct webrtc_AudioTrackSinkInterface* self,
+    const void* audio_data,
+    int bits_per_sample,
+    int sample_rate,
+    size_t number_of_channels,
+    size_t number_of_frames,
+    int has_absolute_capture_timestamp_ms,
+    int64_t absolute_capture_timestamp_ms,
+    const struct webrtc_RtpPacketInfos* packet_infos) {
+  assert(self != nullptr);
+  assert(packet_infos != nullptr);
+  auto sink = reinterpret_cast<webrtc::AudioTrackSinkInterface*>(self);
+  std::optional<int64_t> absolute_capture_timestamp_ms_value;
+  webrtc_c::OptionalSet(absolute_capture_timestamp_ms_value,
+                        has_absolute_capture_timestamp_ms,
+                        &absolute_capture_timestamp_ms);
+  auto packet_infos_impl =
+      reinterpret_cast<const webrtc::RtpPacketInfos*>(packet_infos);
+  sink->OnData(audio_data, bits_per_sample, sample_rate, number_of_channels,
+               number_of_frames, absolute_capture_timestamp_ms_value,
+               *packet_infos_impl);
 }
 }
 

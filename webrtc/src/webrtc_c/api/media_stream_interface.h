@@ -5,6 +5,7 @@
 
 #include "../common.h"
 #include "../std.h"
+#include "rtp_packet_infos.h"
 #include "video/video_sink_interface.h"
 #include "video/video_source_interface.h"
 
@@ -82,6 +83,9 @@ struct webrtc_AudioTrackSinkInterface_cbs {
                  int sample_rate,
                  size_t number_of_channels,
                  size_t number_of_frames,
+                 int has_absolute_capture_timestamp_ms,
+                 int64_t absolute_capture_timestamp_ms,
+                 const struct webrtc_RtpPacketInfos* packet_infos,
                  void* user_data);
   void (*OnDestroy)(void* user_data);
 };
@@ -92,6 +96,18 @@ webrtc_AudioTrackSinkInterface_new(
     void* user_data);
 WEBRTC_EXPORT void webrtc_AudioTrackSinkInterface_delete(
     struct webrtc_AudioTrackSinkInterface* self);
+// sink へ音声データを流す。packet_infos は null であってはならない。
+// has_absolute_capture_timestamp_ms が 0 のとき absolute_capture_timestamp_ms は読まない。
+WEBRTC_EXPORT void webrtc_AudioTrackSinkInterface_OnData(
+    struct webrtc_AudioTrackSinkInterface* self,
+    const void* audio_data,
+    int bits_per_sample,
+    int sample_rate,
+    size_t number_of_channels,
+    size_t number_of_frames,
+    int has_absolute_capture_timestamp_ms,
+    int64_t absolute_capture_timestamp_ms,
+    const struct webrtc_RtpPacketInfos* packet_infos);
 
 // -------------------------
 // webrtc::AudioTrackInterface
