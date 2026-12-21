@@ -11,6 +11,11 @@
 
 ## develop
 
+- [CHANGE] `AudioTrackSinkHandler::on_data` のシグネチャを変更し、`absolute_capture_timestamp_ms` と `RtpPacketInfos` を受け取れるようにする
+  - `AudioTrackSinkHandler::on_data` に `absolute_capture_timestamp_ms: Option<i64>` と `packet_infos: RtpPacketInfosRef<'_>` を追加する
+  - `AudioTrackSinkPtr` を追加し、`on_data` で sink へ音声データを流せるようにする
+  - webrtc_c の `webrtc_AudioTrackSinkInterface_cbs::OnData` を 7 引数版に合わせ、`webrtc_AudioTrackSinkInterface_OnData` を追加する
+  - @melpon
 - [CHANGE] `FrameTransformerHandler::transform` のシグネチャを変更し、配送ハンドルで変換後フレームを配送するようにする
   - 戻り値を `Option<TransformableFrame>` から `()` に変更し、引数に `TransformedFrameDelivery` を追加する
   - `transform` の中で配送ハンドルの `send` を呼ぶ場合は同期配送、別スレッドへ移して呼ぶ場合は非同期配送になる
