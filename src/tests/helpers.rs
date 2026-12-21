@@ -357,7 +357,6 @@ where
     let mut signaling = Thread::new();
     network.start();
     signaling.start();
-    let env = Environment::new();
     let adm = create_pcm_audio_device_module(&network);
 
     let dec_audio = AudioDecoderFactory::builtin();
@@ -451,22 +450,4 @@ where
     );
 
     test(&mut sender, &mut receiver);
-
-    drop(receiver);
-    drop(sender);
-    drop(stream_ids);
-    drop(stream_track);
-    drop(track);
-    drop(source);
-    drop(options);
-    drop(answer_pc);
-    drop(offer_pc);
-    drop(answer_observer);
-    drop(offer_observer);
-    drop(factory);
-    drop(enc_audio);
-    drop(dec_audio);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }

@@ -1788,8 +1788,8 @@ fn logging_long_message_is_not_truncated() {
     // 出力内容を照合する方式で検証する。
     let exe = std::env::current_exe().expect("テストバイナリのパスを取得できませんでした");
     for len in [16, 4096, 70000] {
-        // 4096 は旧実装の固定バッファサイズ、70000 は 65536 バイトを超える
-        // 長文メッセージの代表。16 は既存の短いメッセージ相当。
+        // 16 は短いメッセージ、4096 は 4 KiB、70000 は 64 KiB を超える
+        // 長文メッセージの代表。
         let output = std::process::Command::new(&exe)
             .args(["--exact", "tests::logging_message_helper"])
             .env("WEBRTC_LOG_MESSAGE_LEN", len.to_string())
@@ -2127,9 +2127,6 @@ fn builtin_audio_factories_create() {
     deps.set_audio_processing_builder(apb);
     deps.enable_media();
     assert!(!deps.as_ptr().is_null());
-    drop(deps);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -2216,9 +2213,6 @@ fn audio_device_module_handler_requires_only_send() {
     // 呼び出しごとに trampoline が &mut self でハンドラを呼ぶため、状態が保持される。
     assert_eq!(adm.recording_devices(), 1);
     assert_eq!(adm.recording_devices(), 2);
-    // ADM はメソッドを実行するスレッドが停止する前に破棄する。
-    drop(adm);
-    thread.stop();
 }
 
 #[test]
@@ -2297,9 +2291,6 @@ fn audio_device_module_runs_calls_on_its_thread() {
             "ADM のメソッドが保持したスレッドとは別のスレッドで実行されました"
         );
     }
-    // ADM はメソッドを実行するスレッドが停止する前に破棄する。
-    drop(adm);
-    thread.stop();
 }
 
 #[test]
@@ -2350,8 +2341,6 @@ fn audio_device_module_send_and_sync() {
         4,
         "複数スレッドからの呼び出しがすべてハンドラに届いていません"
     );
-    drop(adm);
-    thread.stop();
 }
 
 #[test]
@@ -2364,16 +2353,12 @@ fn peer_connection_factory_dependencies_accepts_matching_network_thread() {
 
     let env = Environment::new();
     let adm = create_dummy_audio_device_module(&network, &env);
-    let deps =
+    let _deps =
         PeerConnectionFactoryDependencies::from_params(PeerConnectionFactoryDependenciesParams {
             network_thread: &network,
             signaling_thread: &signaling,
             adm: Some(adm),
         });
-
-    drop(deps);
-    signaling.stop();
-    network.stop();
 }
 
 #[test]
@@ -2389,18 +2374,12 @@ fn peer_connection_factory_dependencies_rejects_mismatched_network_thread() {
 
     let env = Environment::new();
     let adm = create_dummy_audio_device_module(&other, &env);
-    let deps =
+    let _deps =
         PeerConnectionFactoryDependencies::from_params(PeerConnectionFactoryDependenciesParams {
             network_thread: &network,
             signaling_thread: &signaling,
             adm: Some(adm),
         });
-
-    // panic するためここには到達しない。到達した場合は panic しなかったことになる。
-    drop(deps);
-    other.stop();
-    signaling.stop();
-    network.stop();
 }
 
 #[test]
@@ -2754,9 +2733,6 @@ fn audio_device_module_get_stats_returns_unique() {
         5
     );
     unsafe { ffi::webrtc_AudioDeviceModule_Stats_unique_delete(out_stats) };
-    // ADM はメソッドを実行するスレッドが停止する前に破棄する。
-    drop(adm);
-    thread.stop();
 }
 
 #[test]
@@ -2769,9 +2745,6 @@ fn audio_device_module_get_stats_none_returns_zero() {
     let ret = unsafe { ffi::webrtc_AudioDeviceModule_GetStats(adm.as_ptr(), &mut out_stats) };
     assert_eq!(ret, 0);
     assert!(out_stats.is_null());
-    // ADM はメソッドを実行するスレッドが停止する前に破棄する。
-    drop(adm);
-    thread.stop();
 }
 
 #[test]
@@ -2843,12 +2816,6 @@ fn peer_connection_factory_and_capabilities() {
     }
     // 書き換えが所有型に反映されていることを確認する。
     assert_eq!(caps.codecs().len(), codecs_len_before + 1);
-
-    drop(caps);
-    drop(context);
-    drop(factory);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3027,12 +2994,6 @@ fn peer_connection_set_configuration_rejects_audio_jitter_buffer_change() {
              max_packets={max_packets}, fast_accelerate={fast_accelerate}, min_delay_ms={min_delay_ms}"
         );
     }
-
-    drop(pc);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3075,11 +3036,6 @@ fn create_modular_with_context_returns_default_network_objects() {
     assert!(!network_manager.as_ptr().is_null());
     assert!(!socket_factory.as_ptr().is_null());
     assert!(!factory.as_ptr().is_null());
-
-    drop(context);
-    drop(factory);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3439,17 +3395,6 @@ fn rtp_sender_get_set_parameters() {
     sender
         .set_parameters(&params)
         .expect("set_parameters が失敗しました");
-
-    drop(sender);
-    drop(stream_track);
-    drop(pc);
-    drop(track);
-    drop(vts);
-    drop(source);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3662,28 +3607,6 @@ fn rtp_and_peer_connection_refcounted_wrappers_clone() {
             dtls_transport.unregister_observer();
         }
     });
-
-    // webrtc オブジェクトを先に解放してからスレッドを停止する。
-    drop(dtls_transport_clone);
-    drop(data_channel_clone);
-    drop(data_channel_init);
-    drop(receiver_clone);
-    drop(transceiver_clone);
-    drop(sender_clone);
-    drop(stream_ids);
-    drop(stream);
-    drop(stream_track_clone);
-    drop(recv_track);
-    drop(send_track);
-    drop(vts);
-    drop(source);
-    drop(context_clone);
-    drop(pc_clone);
-    drop(observer);
-    drop(factory_clone);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3714,11 +3637,6 @@ fn peer_connection_create_and_transceiver() {
     let pc = PeerConnection::create(&factory, &pc_config, pc_deps)
         .expect("PeerConnection の生成に失敗しました");
     assert!(!pc.as_ptr().is_null());
-
-    drop(pc);
-    drop(factory);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3818,19 +3736,6 @@ fn rtp_receiver_stream_ids() {
         received,
         vec![Vec::<String>::new(), vec!["loopback-stream".to_string()]]
     );
-
-    drop(offer_pc);
-    drop(answer_pc);
-    drop(empty_stream_track);
-    drop(empty_track);
-    drop(stream_track);
-    drop(track);
-    drop(vts);
-    drop(source);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -3963,13 +3868,6 @@ fn signaling_state_change_is_observed() {
         SignalingState::Stable,
         "setLocalDescription(answer) 後の SignalingState が Stable ではありません"
     );
-
-    drop(answer_pc);
-    drop(offer_pc);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -4021,15 +3919,6 @@ fn media_stream_track_state() {
         .expect("VideoTrack の生成に失敗しました");
     let stream_track = track.cast_to_media_stream_track();
     assert_eq!(stream_track.state(), MediaStreamTrackState::Live);
-
-    drop(stream_track);
-    drop(track);
-    drop(vts);
-    drop(source);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -4079,11 +3968,6 @@ fn peer_connection_lookup_dtls_transport() {
         dtls_transport.register_observer(&observer);
         dtls_transport.unregister_observer();
     });
-
-    drop(pc);
-    drop(factory);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -4118,11 +4002,6 @@ fn get_stats_delivers_report() {
     // 配信はシグナリングスレッドで非同期に行われるため、コールバック発火を待つ。
     rx.recv_timeout(Duration::from_secs(10))
         .expect("get_stats のコールバックが呼ばれませんでした");
-
-    drop(pc);
-    drop(factory);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -4163,12 +4042,6 @@ fn peer_connection_create_with_proxy_allocator() {
     let pc = PeerConnection::create(&factory, &pc_config, pc_deps)
         .expect("Proxy 設定付き PeerConnection の生成に失敗しました");
     assert!(!pc.as_ptr().is_null());
-
-    drop(pc);
-    drop(context);
-    drop(factory);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -4220,16 +4093,6 @@ fn video_track_and_transceiver_with_track() {
     init.set_direction(RtpTransceiverDirection::SendOnly);
     pc.add_transceiver_with_track(&track, &init)
         .expect("AddTransceiverWithTrack が失敗しました");
-
-    // webrtc オブジェクトを先に解放してからスレッドを停止する。
-    drop(pc);
-    drop(track);
-    drop(vts);
-    drop(source);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -4237,7 +4100,6 @@ fn peer_connection_observer_and_dependencies() {
     let observer = PeerConnectionObserver::new_with_handler(Box::new(NoopHandler));
     let deps = PeerConnectionDependencies::new(&observer);
     assert!(!deps.as_ptr().is_null());
-    drop(deps);
 }
 
 #[test]
@@ -4291,9 +4153,7 @@ fn always_negotiate_data_channels_adds_data_section() {
         let pc = PeerConnection::create(factory, config, pc_deps)
             .expect("PeerConnection の生成に失敗しました");
 
-        let sdp = create_offer(&pc);
-        drop(pc);
-        sdp
+        create_offer(&pc)
     }
 
     let dec = AudioDecoderFactory::builtin();
@@ -4328,11 +4188,6 @@ fn always_negotiate_data_channels_adds_data_section() {
         !sdp_off.contains("m=application"),
         "always_negotiate_data_channels=false で SDP に m=application が含まれました: {sdp_off}"
     );
-
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 // フィールドトライアルを設定した Environment が PeerConnectionFactory を経由して
@@ -5309,7 +5164,7 @@ fn video_decoder_handler_register_decode_complete_callback_accepts_none_and_some
     assert!(handler.called_with_some);
 }
 
-// implementation_name() が解放済みの値を返していることがあったので、その回帰テストを行う
+// get_decoder_info() が返す implementation_name() が、設定した文字列と一致することを確認する
 #[test]
 fn custom_video_decoder_get_decoder_info_name_experiment() {
     struct TestVideoDecoderHandler {
@@ -5366,12 +5221,6 @@ fn create_local_media_stream_returns_requested_id() {
         stream.id().expect("MediaStream id の取得に失敗しました"),
         "stream-0"
     );
-
-    drop(stream);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -5449,22 +5298,6 @@ fn media_stream_track_round_trip() {
     assert!(stream.remove_video_track(&video_track));
     assert!(stream.find_audio_track("audio-track-0").is_none());
     assert!(stream.find_video_track("video-track-0").is_none());
-
-    drop(found_video);
-    drop(found_audio);
-    drop(video_tracks);
-    drop(audio_tracks);
-    drop(video_track);
-    drop(vts);
-    drop(video_source);
-    drop(audio_track);
-    drop(audio_source);
-    drop(audio_options);
-    drop(stream);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -5479,7 +5312,6 @@ fn audio_options_set_and_get_options() {
     assert_eq!(options.audio_jitter_buffer_max_packets(), None);
     assert_eq!(options.audio_jitter_buffer_fast_accelerate(), None);
     assert_eq!(options.audio_jitter_buffer_min_delay_ms(), None);
-    drop(options);
 
     // 全フィールドに設定した値が getter で取得できることを検証する
     let mut options = AudioOptions::new();
@@ -5505,7 +5337,6 @@ fn audio_options_set_and_get_options() {
     options.set_audio_jitter_buffer_max_packets(None);
     assert_eq!(options.echo_cancellation(), None);
     assert_eq!(options.audio_jitter_buffer_max_packets(), None);
-    drop(options);
 }
 
 #[test]
@@ -5532,21 +5363,14 @@ fn create_audio_source_with_audio_options() {
     options.set_auto_gain_control(Some(false));
     options.set_noise_suppression(Some(false));
     options.set_highpass_filter(Some(false));
-    let audio_source = factory
+    factory
         .create_audio_source(&options)
         .expect("AudioSource の生成に失敗しました");
-
-    drop(audio_source);
-    drop(options);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
 fn create_audio_source_with_default_audio_options() {
-    // 何も設定しない AudioOptions を渡しても、従来と同じように AudioSource を生成できることを検証する
+    // 何も設定しない AudioOptions を渡しても、AudioSource を生成できることを検証する
     let dec = AudioDecoderFactory::builtin();
     let enc = AudioEncoderFactory::builtin();
     let apb = AudioProcessingBuilder::new_builtin();
@@ -5564,16 +5388,9 @@ fn create_audio_source_with_default_audio_options() {
         .expect("PeerConnectionFactory の生成に失敗しました");
 
     let options = AudioOptions::new();
-    let audio_source = factory
+    factory
         .create_audio_source(&options)
         .expect("AudioSource の生成に失敗しました");
-
-    drop(audio_source);
-    drop(options);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -5652,18 +5469,9 @@ fn audio_refcounted_wrappers_clone() {
         !track_clone.cast_to_media_stream_track().enabled(),
         "元の AudioTrack の drop 後に clone が使えません"
     );
-    let source_after_drop = factory
+    factory
         .create_audio_track(&source_clone, "audio-track-clone-after-drop")
         .expect("元の AudioTrackSource の drop 後に clone が使えません");
-
-    drop(source_after_drop);
-    drop(source_clone);
-    drop(track_clone);
-    drop(options);
-    drop(factory);
-    drop(env);
-    network.stop();
-    signaling.stop();
 }
 
 #[test]
@@ -5698,10 +5506,9 @@ fn frame_transformer_accepts_send_only_handler() {
 
     // `FrameTransformerHandler` は `Sync` を要求しないため、
     // `Sync` でないハンドラをそのまま渡せる。
-    let transformer = FrameTransformer::new_with_handler(Box::new(SendOnlyHandler {
+    let _transformer = FrameTransformer::new_with_handler(Box::new(SendOnlyHandler {
         count: Cell::new(0),
     }));
-    drop(transformer);
 }
 
 #[test]
