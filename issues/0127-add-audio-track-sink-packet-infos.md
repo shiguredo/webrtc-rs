@@ -1,7 +1,7 @@
 # 音声の受信コールバックで RtpPacketInfos を取得できるようにする
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-21
 - Branch: feature/add-audio-track-sink-packet-infos
 - Polished: {YYYY-MM-DD}
 
@@ -70,3 +70,15 @@ webrtc-rs の C ラッパーは 5 引数版だけを cbs に公開している�
   - タイムスタンプを指定しない場合に `None` として観測される
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[CHANGE]` が記載されている
+
+## 解決方法
+
+- webrtc_c の `webrtc_AudioTrackSinkInterface_cbs::OnData` を 7 引数版に変更し、`has_absolute_capture_timestamp_ms` / `absolute_capture_timestamp_ms` / `packet_infos` を受け取るようにした
+  - `AudioTrackSinkInterfaceImpl` は 7 引数版の `OnData` だけを override し、optional の変換に `webrtc_c::OptionalGet` と `webrtc_c::OptionalSet` を使用した
+  - sink へデータを流す `webrtc_AudioTrackSinkInterface_OnData` を追加した
+- Rust の `AudioTrackSinkHandler::on_data` に `absolute_capture_timestamp_ms: Option<i64>` と `packet_infos: RtpPacketInfosRef<'_>` を追加した
+  - cbs の trampoline で `has` 付きの値と借用した `RtpPacketInfos` を変換する
+- 非所有ハンドル `AudioTrackSinkPtr` を追加し、`on_data` で sink へデータを流せるようにした
+- `src/tests.rs` に、`AudioTrackSink` と `AudioTrackSinkPtr` を作り、`on_data` を直接呼んでタイムスタンプと `RtpPacketInfos` を確認するテストを追加した
+- `CHANGES.md` の `## develop` に `[CHANGE]` を追加した
+- `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功した
