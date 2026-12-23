@@ -347,11 +347,11 @@ fn create_pcm_audio_device_module(thread: &Thread) -> AudioDeviceModule {
 
 /// PCM を注入する音声の送受信 PeerConnection を接続し、テスト本体を実行する。
 ///
-/// 接続後に送信側の [RtpSender] と受信側の [RtpReceiver] を渡す。
+/// 接続後に [PeerConnectionFactory]、送信側の [RtpSender]、受信側の [RtpReceiver] を渡す。
 /// 呼び出し側は事前に Winsock を初期化しておくこと。
-pub(super) fn with_connected_audio_peers<F>(test: F)
+pub(super) fn with_connected_audio_peers_and_factory<F>(test: F)
 where
-    F: FnOnce(&mut RtpSender, &mut RtpReceiver),
+    F: FnOnce(&PeerConnectionFactory, &mut RtpSender, &mut RtpReceiver),
 {
     let mut network = Thread::new_with_socket_server();
     let mut signaling = Thread::new();
@@ -449,5 +449,5 @@ where
         "PeerConnection が Connected になりませんでした"
     );
 
-    test(&mut sender, &mut receiver);
+    test(&factory, &mut sender, &mut receiver);
 }

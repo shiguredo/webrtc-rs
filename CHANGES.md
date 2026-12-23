@@ -57,6 +57,11 @@
   - `RtpPacketInfos::new` で `RtpPacketInfo` のベクタから生成でき、`len` / `is_empty` / `get` で要素を参照できる
   - webrtc_c に `webrtc_RtpPacketInfo` / `webrtc_RtpPacketInfos` / `webrtc_AbsoluteCaptureTime` を追加する
   - @melpon
+- [ADD] 独自の `AudioSourceInterface` を実装できるようにする
+  - `AudioTrackSourceHandler` と `AudioTrackSource::new_with_handler` を追加し、音声トラックごとに独立した音声ソースを利用できるようにする
+  - `MediaSourceState` / `AudioTrackSource::state` / `AudioTrackSource::remote` と `AudioTrackSinkPtr` の `PartialEq` / `Eq` を追加する
+  - webrtc_c に `webrtc_AudioSourceInterface_cbs` / `webrtc_AudioSourceInterface_new` / `webrtc_AudioSourceInterface_state` / `webrtc_AudioSourceInterface_remote` と `webrtc_MediaSourceInterface_SourceState` を追加する
+  - @melpon
 
 ## 0.160.0
 

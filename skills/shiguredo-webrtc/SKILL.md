@@ -56,7 +56,7 @@ libwebrtc の C API バインディングを Rust から安全に利用するた
 | モジュール | 主な型 | 用途 |
 |----------|--------|------|
 | `peer_connection` | `PeerConnection`, `PeerConnectionFactory`, `PeerConnectionFactoryDependencies`, `PeerConnectionFactoryDependenciesParams`, `PeerConnectionFactoryOptions`, `PeerConnectionDependencies`, `PeerConnectionRtcConfiguration`, `PeerConnectionOfferAnswerOptions`, `PeerConnectionObserver`, `PeerConnectionObserverHandler`, `SignalingState`, `PeerConnectionState`, `IceConnectionState`, `IceGatheringState`, `IceCandidateError`, `IceTransportsType`, `TlsCertPolicy`, `ConnectionContext`, `NetworkManagerRef`, `PacketSocketFactoryRef`, `IceServer`, `IceServerRef`, `IceServerVector`, `IceServerVectorRef`, `CreateSessionDescriptionObserver`, `CreateSessionDescriptionObserverHandler`, `SetLocalDescriptionObserver`, `SetLocalDescriptionObserverHandler`, `SetRemoteDescriptionObserver`, `SetRemoteDescriptionObserverHandler` | 接続の生成と管理、ICE 設定、Observer |
-| `audio` | `AudioTrack`, `AudioTrackSource`, `AudioTrackSink`, `AudioTrackSinkHandler`, `AudioEncoderFactory`, `AudioDecoderFactory`, `AudioProcessingBuilder` | 音声トラックとコーデック |
+| `audio` | `AudioTrack`, `AudioTrackSource`, `AudioTrackSourceHandler`, `MediaSourceState`, `AudioTrackSink`, `AudioTrackSinkHandler`, `AudioTrackSinkPtr`, `AudioEncoderFactory`, `AudioDecoderFactory`, `AudioProcessingBuilder` | 音声トラックとコーデック |
 | `audio_device_module` | `AudioDeviceModule`, `AudioDeviceModuleAudioLayer`, `AudioDeviceModuleHandler`, `AudioDeviceModuleStats`, `AudioParameters`, `AudioTransport`, `AudioTransportRef`, `AudioTransportHandler` | プラットフォーム音声 I/O、カスタム ADM |
 | `video` | `VideoTrack`, `VideoTrackSource`, `AdaptedVideoTrackSource`, `AdaptedSize`, `AdaptFrameResult`, `VideoSink`, `VideoSinkHandler`, `VideoSinkWants` | 映像トラックとフレーム配信 |
 | `media_stream` | `MediaStream`, `MediaStreamTrack` | メディアストリーム抽象化 |
@@ -100,6 +100,7 @@ libwebrtc の C API バインディングを Rust から安全に利用するた
 | `SetLocalDescriptionObserverHandler` / `SetRemoteDescriptionObserverHandler` | 設定完了コールバック | setLocalDescription/setRemoteDescription 結果 |
 | `VideoSinkHandler` | `on_frame(VideoFrameRef)`, `on_discarded_frame()` | 映像フレームの受信 |
 | `AudioTrackSinkHandler` | 音声サンプル受信コールバック | AudioTrack シンク |
+| `AudioTrackSourceHandler` | `state`, `remote`, `add_sink`, `remove_sink` | 独自音声ソース |
 | `SSLCertificateVerifierHandler` | 証明書検証ロジック | DTLS カスタム証明書検証 |
 | `AudioDeviceModuleHandler` | デフォルト実装 + 部分上書き方式の各種コールバック | カスタム音声デバイス |
 | `AudioTransportHandler` | 音声トランスポート | カスタム音声トランスポート |

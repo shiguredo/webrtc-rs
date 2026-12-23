@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 mod helpers;
 use helpers::{
     create_answer, create_offer, set_local_description, set_remote_description,
-    with_connected_audio_peers,
+    with_connected_audio_peers_and_factory,
 };
 
 struct NoopHandler;
@@ -5793,6 +5793,658 @@ fn audio_refcounted_wrappers_clone() {
         .expect("元の AudioTrackSource の drop 後に clone が使えません");
 }
 
+/// 音声トラックのテスト用に PeerConnectionFactory と依存するスレッド・ファクトリを保持する。
+struct AudioTestFactory {
+    /// テスト対象の PeerConnectionFactory。
+    factory: PeerConnectionFactory,
+    // ファクトリより後に破棄するため、factory より後ろに宣言する。
+    /// ファクトリが利用するネットワークスレッド。
+    _network: Thread,
+    /// ファクトリが利用するシグナリングスレッド。
+    _signaling: Thread,
+    /// テストで生成した音声エンコーダーファクトリ。
+    _audio_encoder_factory: AudioEncoderFactory,
+    /// テストで生成した音声デコーダーファクトリ。
+    _audio_decoder_factory: AudioDecoderFactory,
+}
+
+/// 音声トラックを生成できる PeerConnectionFactory をテスト用に準備する。
+fn create_audio_test_factory() -> AudioTestFactory {
+    let audio_decoder_factory = AudioDecoderFactory::builtin();
+    let audio_encoder_factory = AudioEncoderFactory::builtin();
+    let audio_processing_builder = AudioProcessingBuilder::new_builtin();
+    let mut network = Thread::new_with_socket_server();
+    let mut signaling = Thread::new();
+    network.start();
+    signaling.start();
+    let environment = Environment::new();
+    let mut deps = create_deps(&network, &signaling, &environment);
+    deps.set_audio_encoder_factory(&audio_encoder_factory);
+    deps.set_audio_decoder_factory(&audio_decoder_factory);
+    deps.set_audio_processing_builder(audio_processing_builder);
+    deps.enable_media();
+    let factory = PeerConnectionFactory::create_modular(deps)
+        .expect("PeerConnectionFactory の生成に失敗しました");
+    AudioTestFactory {
+        factory,
+        _network: network,
+        _signaling: signaling,
+        _audio_encoder_factory: audio_encoder_factory,
+        _audio_decoder_factory: audio_decoder_factory,
+    }
+}
+
+/// テスト用の音声ソースハンドラが受け取るイベント。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AudioSourceEvent {
+    /// sink が登録された。中身は登録された sink。
+    AddSink(AudioTrackSinkPtr),
+    /// sink の登録が解除された。中身は解除された sink。
+    RemoveSink(AudioTrackSinkPtr),
+}
+
+/// テスト用の音声ソースハンドラが共有する状態。
+struct TestAudioSourceShared {
+    /// 登録中の sink 一覧。
+    sinks: Mutex<Vec<AudioTrackSinkPtr>>,
+    /// sink の登録・解除をテストへ通知するチャネル。
+    events_tx: mpsc::Sender<AudioSourceEvent>,
+}
+
+impl TestAudioSourceShared {
+    /// 共有状態と、イベントを受け取るチャネルを生成する。
+    fn new() -> (Arc<Self>, mpsc::Receiver<AudioSourceEvent>) {
+        let (events_tx, events_rx) = mpsc::channel();
+        (
+            Arc::new(Self {
+                sinks: Mutex::new(Vec::new()),
+                events_tx,
+            }),
+            events_rx,
+        )
+    }
+
+    /// sink を登録一覧へ追加し、登録イベントを送る。
+    fn add_sink(&self, sink: AudioTrackSinkPtr) {
+        let mut sinks = self.sinks.lock().expect("sink 一覧のロックに失敗しました");
+        sinks.push(sink);
+        let _ = self.events_tx.send(AudioSourceEvent::AddSink(sink));
+    }
+
+    /// sink を登録一覧から削除し、解除イベントを送る。
+    fn remove_sink(&self, sink: AudioTrackSinkPtr) {
+        let mut sinks = self.sinks.lock().expect("sink 一覧のロックに失敗しました");
+        sinks.retain(|registered| *registered != sink);
+        let _ = self.events_tx.send(AudioSourceEvent::RemoveSink(sink));
+    }
+
+    /// 登録中の全 sink へ 48 kHz モノラル 16 bit PCM を送出する。
+    ///
+    /// `audio_data` は 16 bit PCM のバイト列であり、1 チャンネルあたりのフレーム数は
+    /// バイト長の半分になる。
+    fn send_pcm(&self, audio_data: &[u8]) {
+        let sinks = self.sinks.lock().expect("sink 一覧のロックに失敗しました");
+        let packet_infos = RtpPacketInfos::new(Vec::new());
+        for sink in sinks.iter() {
+            // Safety: 一覧に登録されている sink だけを呼び、remove_sink と
+            // 同じロックで排他しているため、呼び出し中に sink が破棄されない。
+            unsafe {
+                sink.on_data(
+                    audio_data,
+                    16,
+                    48_000,
+                    1,
+                    audio_data.len() / 2,
+                    None,
+                    packet_infos.as_ref(),
+                );
+            }
+        }
+    }
+}
+
+/// state と remote を固定値で返すテスト用音声ソースハンドラ。
+struct FixedTestAudioSourceHandler {
+    /// sink 一覧とイベント送信先を共有する状態。
+    shared: Arc<TestAudioSourceShared>,
+    /// state が返す値。
+    state: MediaSourceState,
+    /// remote が返す値。
+    remote: bool,
+    /// remove_sink の開始を通知するチャネル。通知しない場合は `None`。
+    removal_started_tx: Option<mpsc::Sender<()>>,
+}
+
+impl AudioTrackSourceHandler for FixedTestAudioSourceHandler {
+    fn state(&self) -> MediaSourceState {
+        self.state
+    }
+
+    fn remote(&self) -> bool {
+        self.remote
+    }
+
+    fn add_sink(&self, sink: AudioTrackSinkPtr) {
+        self.shared.add_sink(sink);
+    }
+
+    fn remove_sink(&self, sink: AudioTrackSinkPtr) {
+        if let Some(tx) = &self.removal_started_tx {
+            let _ = tx.send(());
+        }
+        self.shared.remove_sink(sink);
+    }
+}
+
+/// state を `Live`、remote を `false` として返すテスト用音声ソースを生成する。
+fn create_test_audio_source() -> (
+    AudioTrackSource,
+    Arc<TestAudioSourceShared>,
+    mpsc::Receiver<AudioSourceEvent>,
+) {
+    create_fixed_test_audio_source(MediaSourceState::Live, false, None)
+}
+
+/// state と remote を固定値で返すテスト用音声ソースを生成する。
+fn create_fixed_test_audio_source(
+    state: MediaSourceState,
+    remote: bool,
+    removal_started_tx: Option<mpsc::Sender<()>>,
+) -> (
+    AudioTrackSource,
+    Arc<TestAudioSourceShared>,
+    mpsc::Receiver<AudioSourceEvent>,
+) {
+    let (shared, events_rx) = TestAudioSourceShared::new();
+    let source = AudioTrackSource::new_with_handler(Box::new(FixedTestAudioSourceHandler {
+        shared: Arc::clone(&shared),
+        state,
+        remote,
+        removal_started_tx,
+    }));
+    (source, shared, events_rx)
+}
+
+/// テスト用の AudioTrackSinkHandler が受け取った PCM の観測結果。
+#[derive(Debug)]
+struct ReceivedPcm {
+    /// 受け取った PCM データ。
+    data: Vec<u8>,
+    /// 1 サンプルあたりのビット数。
+    bits_per_sample: i32,
+    /// サンプリングレート (Hz)。
+    sample_rate: i32,
+    /// チャンネル数。
+    number_of_channels: usize,
+    /// 1 チャンネルあたりのフレーム数。
+    number_of_frames: usize,
+    /// absolute capture timestamp (ミリ秒)。
+    absolute_capture_timestamp_ms: Option<i64>,
+    /// RtpPacketInfos が空だったかどうか。
+    packet_infos_empty: bool,
+}
+
+/// 受け取った PCM をチャネルへ送る AudioTrackSinkHandler。
+struct RecordingPcmSinkHandler {
+    /// 受け取った PCM の送り先。
+    tx: mpsc::Sender<ReceivedPcm>,
+}
+
+impl AudioTrackSinkHandler for RecordingPcmSinkHandler {
+    fn on_data(
+        &mut self,
+        audio_data: &[u8],
+        bits_per_sample: i32,
+        sample_rate: i32,
+        number_of_channels: usize,
+        number_of_frames: usize,
+        absolute_capture_timestamp_ms: Option<i64>,
+        packet_infos: RtpPacketInfosRef<'_>,
+    ) {
+        self.tx
+            .send(ReceivedPcm {
+                data: audio_data.to_vec(),
+                bits_per_sample,
+                sample_rate,
+                number_of_channels,
+                number_of_frames,
+                absolute_capture_timestamp_ms,
+                packet_infos_empty: packet_infos.is_empty(),
+            })
+            .expect("受け取った PCM の送信に失敗しました");
+    }
+}
+
+/// 受け取った PCM を記録する AudioTrackSink を生成する。
+fn create_recording_audio_sink() -> (AudioTrackSink, mpsc::Receiver<ReceivedPcm>) {
+    let (tx, rx) = mpsc::channel();
+    let sink = AudioTrackSink::new_with_handler(Box::new(RecordingPcmSinkHandler { tx }));
+    (sink, rx)
+}
+
+/// on_data の開始を通知し、解放されるまで待つ AudioTrackSinkHandler。
+struct BlockingPcmSinkHandler {
+    /// on_data を開始したことを知らせるチャネル。
+    started_tx: mpsc::Sender<()>,
+    /// on_data を完了させるための解放待ちチャネル。
+    release_rx: mpsc::Receiver<()>,
+    /// on_data が完了した後に受け取った PCM を送るチャネル。
+    data_tx: mpsc::Sender<Vec<u8>>,
+}
+
+impl AudioTrackSinkHandler for BlockingPcmSinkHandler {
+    fn on_data(
+        &mut self,
+        audio_data: &[u8],
+        _bits_per_sample: i32,
+        _sample_rate: i32,
+        _number_of_channels: usize,
+        _number_of_frames: usize,
+        _absolute_capture_timestamp_ms: Option<i64>,
+        _packet_infos: RtpPacketInfosRef<'_>,
+    ) {
+        self.started_tx
+            .send(())
+            .expect("on_data の開始通知に失敗しました");
+        self.release_rx
+            .recv()
+            .expect("on_data の解放待ちに失敗しました");
+        self.data_tx
+            .send(audio_data.to_vec())
+            .expect("受け取った PCM の送信に失敗しました");
+    }
+}
+
+/// 送信側で音声フレームが生成されたことをテストへ通知するハンドラ。
+struct SenderFrameNotifyHandler {
+    /// フレームを観測したことの通知先。
+    frame_tx: mpsc::Sender<()>,
+}
+
+impl FrameTransformerHandler for SenderFrameNotifyHandler {
+    fn transform(&self, frame: TransformableFrame, delivery: TransformedFrameDelivery) {
+        let _ = self.frame_tx.send(());
+        delivery.send(frame);
+    }
+}
+
+#[test]
+fn audio_track_source_handler_reports_state_and_remote() {
+    let (source, _shared, _events_rx) =
+        create_fixed_test_audio_source(MediaSourceState::Muted, true, None);
+
+    // ハンドラが返した state と remote がそのまま観測される。
+    assert_eq!(
+        source.state(),
+        MediaSourceState::Muted,
+        "ハンドラが返した Muted が state() で観測されません"
+    );
+    assert!(
+        source.remote(),
+        "ハンドラが返した true が remote() で観測されません"
+    );
+}
+
+#[test]
+fn audio_track_source_custom_source_sends_to_registered_sink() {
+    let audio_factory = create_audio_test_factory();
+    let (source, shared, _events_rx) = create_test_audio_source();
+    let track = audio_factory
+        .factory
+        .create_audio_track(&source, "custom-audio-track")
+        .expect("AudioTrack の生成に失敗しました");
+    let (sink, rx) = create_recording_audio_sink();
+
+    // 48 kHz モノラル 16 bit PCM の 10 ms 分 (480 フレーム、960 バイト) を生成する。
+    let pcm: Vec<u8> = (0..480)
+        .flat_map(|i| ((i as i16) * 10 - 2400).to_le_bytes())
+        .collect();
+    assert_eq!(
+        pcm.len(),
+        960,
+        "10 ms 分の PCM の長さが 960 バイトではありません"
+    );
+
+    // sink を登録していない状態では、データを送出しても受信されない。
+    shared.send_pcm(&pcm);
+    assert!(
+        rx.try_recv().is_err(),
+        "sink を登録していない状態で PCM が受信されました"
+    );
+
+    // sink を登録すると、送出した 10 ms 分の PCM がそのまま届く。
+    track.add_sink(&sink);
+    shared.send_pcm(&pcm);
+    let received = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("登録した sink へ PCM が届きませんでした");
+    assert_eq!(
+        received.data, pcm,
+        "送出した PCM と受信した PCM が一致しません"
+    );
+    assert_eq!(
+        received.bits_per_sample, 16,
+        "bits_per_sample が 16 ではありません"
+    );
+    assert_eq!(
+        received.sample_rate, 48_000,
+        "sample_rate が 48000 ではありません"
+    );
+    assert_eq!(
+        received.number_of_channels, 1,
+        "number_of_channels が 1 ではありません"
+    );
+    assert_eq!(
+        received.number_of_frames, 480,
+        "number_of_frames が 480 ではありません"
+    );
+    assert_eq!(
+        received.absolute_capture_timestamp_ms, None,
+        "指定していない absolute capture timestamp が None ではありません"
+    );
+    assert!(
+        received.packet_infos_empty,
+        "送出した RtpPacketInfos が空として受信されませんでした"
+    );
+
+    // 登録を解除した後は、データを送出しても受信されない。
+    track.remove_sink(&sink);
+    shared.send_pcm(&pcm);
+    assert!(
+        rx.try_recv().is_err(),
+        "remove_sink の後にも sink へ PCM が届いています"
+    );
+}
+
+#[test]
+fn audio_track_source_notifies_add_sink_and_remove_sink() {
+    let audio_factory = create_audio_test_factory();
+    let (source, _shared, events_rx) = create_test_audio_source();
+    let track = audio_factory
+        .factory
+        .create_audio_track(&source, "audio-source-events")
+        .expect("AudioTrack の生成に失敗しました");
+    let (sink, _rx) = create_recording_audio_sink();
+    let expected_sink = AudioTrackSinkPtr::from_raw(
+        NonNull::new(sink.as_ptr()).expect("AudioTrackSink のポインタが null でした"),
+    );
+
+    // AudioTrack::add_sink が独自ソースの AddSink に通知される。
+    track.add_sink(&sink);
+    let event = events_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("AddSink が通知されませんでした");
+    match event {
+        AudioSourceEvent::AddSink(sink_ptr) => assert_eq!(
+            sink_ptr, expected_sink,
+            "AddSink で通知された sink が登録した sink と一致しません"
+        ),
+        AudioSourceEvent::RemoveSink(_) => panic!("AddSink の代わりに RemoveSink が通知されました"),
+    }
+
+    // AudioTrack::remove_sink が独自ソースの RemoveSink に通知される。
+    track.remove_sink(&sink);
+    let event = events_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("RemoveSink が通知されませんでした");
+    match event {
+        AudioSourceEvent::RemoveSink(sink_ptr) => assert_eq!(
+            sink_ptr, expected_sink,
+            "RemoveSink で通知された sink が解除した sink と一致しません"
+        ),
+        AudioSourceEvent::AddSink(_) => panic!("RemoveSink の代わりに AddSink が通知されました"),
+    }
+}
+
+#[test]
+fn audio_track_source_multiple_sinks_receive_independently() {
+    let audio_factory = create_audio_test_factory();
+    let (source, shared, _events_rx) = create_test_audio_source();
+    let track = audio_factory
+        .factory
+        .create_audio_track(&source, "audio-source-two-sinks")
+        .expect("AudioTrack の生成に失敗しました");
+    let (sink1, rx1) = create_recording_audio_sink();
+    let (sink2, rx2) = create_recording_audio_sink();
+    let pcm: Vec<u8> = (0..480)
+        .flat_map(|i| ((i as i16) * 10 - 2400).to_le_bytes())
+        .collect();
+
+    // 2 つの sink を登録すると、両方へ同じ PCM が届く。
+    track.add_sink(&sink1);
+    track.add_sink(&sink2);
+    shared.send_pcm(&pcm);
+    let received1 = rx1
+        .recv_timeout(Duration::from_secs(5))
+        .expect("1 つ目の sink へ PCM が届きませんでした");
+    let received2 = rx2
+        .recv_timeout(Duration::from_secs(5))
+        .expect("2 つ目の sink へ PCM が届きませんでした");
+    assert_eq!(received1.data, pcm, "1 つ目の sink の PCM が一致しません");
+    assert_eq!(received2.data, pcm, "2 つ目の sink の PCM が一致しません");
+
+    // 片方だけ登録を解除すると、残った sink だけに PCM が届く。
+    track.remove_sink(&sink1);
+    shared.send_pcm(&pcm);
+    let received2 = rx2
+        .recv_timeout(Duration::from_secs(5))
+        .expect("登録を残した sink へ PCM が届きませんでした");
+    assert_eq!(received2.data, pcm, "残した sink の PCM が一致しません");
+    assert!(
+        rx1.try_recv().is_err(),
+        "remove_sink した sink へ PCM が届いています"
+    );
+}
+
+#[test]
+fn audio_track_source_multiple_tracks_are_independent() {
+    let audio_factory = create_audio_test_factory();
+    let (source1, shared1, _events_rx1) = create_test_audio_source();
+    let (source2, shared2, _events_rx2) = create_test_audio_source();
+    let track1 = audio_factory
+        .factory
+        .create_audio_track(&source1, "audio-source-independent-1")
+        .expect("1 つ目の AudioTrack の生成に失敗しました");
+    let track2 = audio_factory
+        .factory
+        .create_audio_track(&source2, "audio-source-independent-2")
+        .expect("2 つ目の AudioTrack の生成に失敗しました");
+    let (sink1, rx1) = create_recording_audio_sink();
+    let (sink2, rx2) = create_recording_audio_sink();
+    let pcm: Vec<u8> = (0..480)
+        .flat_map(|i| ((i as i16) * 10 - 2400).to_le_bytes())
+        .collect();
+
+    track1.add_sink(&sink1);
+    track2.add_sink(&sink2);
+
+    // 1 つ目のソースから送った PCM は、1 つ目の sink にだけ届く。
+    shared1.send_pcm(&pcm);
+    let received1 = rx1
+        .recv_timeout(Duration::from_secs(5))
+        .expect("1 つ目の sink へ PCM が届きませんでした");
+    assert_eq!(received1.data, pcm, "1 つ目の sink の PCM が一致しません");
+    assert!(
+        rx2.try_recv().is_err(),
+        "1 つ目のソースから送った PCM が 2 つ目の sink へ届いています"
+    );
+
+    // 2 つ目のソースから送った PCM は、2 つ目の sink にだけ届く。
+    shared2.send_pcm(&pcm);
+    let received2 = rx2
+        .recv_timeout(Duration::from_secs(5))
+        .expect("2 つ目の sink へ PCM が届きませんでした");
+    assert_eq!(received2.data, pcm, "2 つ目の sink の PCM が一致しません");
+    assert!(
+        rx1.try_recv().is_err(),
+        "2 つ目のソースから送った PCM が 1 つ目の sink へ届いています"
+    );
+}
+
+#[test]
+fn audio_track_source_remove_sink_waits_for_on_data() {
+    let audio_factory = create_audio_test_factory();
+    let (removal_started_tx, removal_started_rx) = mpsc::channel();
+    let (source, shared, events_rx) =
+        create_fixed_test_audio_source(MediaSourceState::Live, false, Some(removal_started_tx));
+    let track = audio_factory
+        .factory
+        .create_audio_track(&source, "audio-source-remove-wait")
+        .expect("AudioTrack の生成に失敗しました");
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (data_tx, data_rx) = mpsc::channel();
+    let sink = AudioTrackSink::new_with_handler(Box::new(BlockingPcmSinkHandler {
+        started_tx,
+        release_rx,
+        data_tx,
+    }));
+    let pcm: Vec<u8> = (0..480)
+        .flat_map(|i| ((i as i16) * 10 - 2400).to_le_bytes())
+        .collect();
+
+    track.add_sink(&sink);
+    let event = events_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("AddSink が通知されませんでした");
+    assert!(
+        matches!(event, AudioSourceEvent::AddSink(_)),
+        "AddSink が通知されませんでした"
+    );
+
+    // 別スレッドで PCM を送出し、on_data の実行中に止める。
+    let shared_for_send = Arc::clone(&shared);
+    let pcm_for_send = pcm.clone();
+    let send_handle = std::thread::spawn(move || {
+        shared_for_send.send_pcm(&pcm_for_send);
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("on_data が開始されませんでした");
+
+    // on_data が実行中のまま、別スレッドから AudioTrack::remove_sink を呼ぶ。
+    let (remove_done_tx, remove_done_rx) = mpsc::channel();
+    let track_for_remove = track.clone();
+    let remove_handle = std::thread::spawn(move || {
+        track_for_remove.remove_sink(&sink);
+        remove_done_tx
+            .send(())
+            .expect("remove_sink の完了通知に失敗しました");
+        // sink の所有者は remove_sink が返った後に sink を破棄する。
+        drop(sink);
+    });
+    removal_started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("remove_sink が開始されませんでした");
+
+    // on_data が完了していない間は remove_sink が返らない。
+    assert!(
+        remove_done_rx.try_recv().is_err(),
+        "on_data の実行中に remove_sink が返っています"
+    );
+
+    // on_data を完了させると remove_sink も完了する。
+    release_tx
+        .send(())
+        .expect("on_data の解放通知に失敗しました");
+    send_handle
+        .join()
+        .expect("PCM 送出スレッドの join に失敗しました");
+    remove_handle
+        .join()
+        .expect("remove_sink スレッドの join に失敗しました");
+    let received = data_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("on_data で受け取った PCM を取得できませんでした");
+    assert_eq!(received, pcm, "on_data で受け取った PCM が一致しません");
+    remove_done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("remove_sink の完了通知を受け取れませんでした");
+    let event = events_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("RemoveSink が通知されませんでした");
+    assert!(
+        matches!(event, AudioSourceEvent::RemoveSink(_)),
+        "RemoveSink が通知されませんでした"
+    );
+}
+
+#[test]
+fn audio_track_source_used_by_audio_rtp_sender() {
+    // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
+    let _winsock = initialize_winsock();
+
+    with_connected_audio_peers_and_factory(|factory, sender, _receiver| {
+        // 独自ソースと音声トラックを生成する。
+        let (source, shared, events_rx) = create_test_audio_source();
+        let track = factory
+            .create_audio_track(&source, "custom-source-sender")
+            .expect("AudioTrack の生成に失敗しました");
+        let stream_track = track.cast_to_media_stream_track();
+
+        // 既存のトラックを外して独自ソースのトラックを送信側に設定する。
+        assert!(sender.set_track(None), "既存のトラックの解除に失敗しました");
+        assert!(
+            sender.set_track(Some(&stream_track)),
+            "独自ソースのトラックの設定に失敗しました"
+        );
+        let event = events_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("送信側からの AddSink が通知されませんでした");
+        let sender_sink = match event {
+            AudioSourceEvent::AddSink(sink) => sink,
+            AudioSourceEvent::RemoveSink(_) => {
+                panic!("送信側の AddSink の代わりに RemoveSink が通知されました")
+            }
+        };
+
+        // 送信側で音声フレームが生成されたことを観測するハンドラを設定する。
+        let (frame_tx, frame_rx) = mpsc::channel();
+        let transformer =
+            FrameTransformer::new_with_handler(Box::new(SenderFrameNotifyHandler { frame_tx }));
+        sender.set_frame_transformer(transformer);
+
+        // 48 kHz モノラル 16 bit PCM の 10 ms 分を 440 Hz のサイン波として注入する。
+        let mut pcm = vec![0u8; 960];
+        for (i, chunk) in pcm.chunks_exact_mut(2).enumerate() {
+            let angle = (i as f64) * 440.0 * std::f64::consts::TAU / 48_000.0;
+            let sample = (angle.sin() * 3000.0) as i16;
+            chunk.copy_from_slice(&sample.to_le_bytes());
+        }
+
+        // 独自ソースへ 10 ms ごとに PCM を注入し、送信側で音声フレームが観測されるまで待つ。
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut observed = false;
+        while Instant::now() < deadline {
+            shared.send_pcm(&pcm);
+            if frame_rx.try_recv().is_ok() {
+                observed = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            observed,
+            "PCM 注入後に送信側で音声フレームを観測できませんでした"
+        );
+
+        // トラックを外すと、送信側からの RemoveSink が通知される。
+        assert!(sender.set_track(None), "トラックの解除に失敗しました");
+        let event = events_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("送信側からの RemoveSink が通知されませんでした");
+        match event {
+            AudioSourceEvent::RemoveSink(sink) => assert_eq!(
+                sink, sender_sink,
+                "RemoveSink で通知された sink が AddSink の sink と一致しません"
+            ),
+            AudioSourceEvent::AddSink(_) => {
+                panic!("送信側の RemoveSink の代わりに AddSink が通知されました")
+            }
+        }
+    });
+}
+
 #[test]
 fn frame_transformer_create_and_drop() {
     struct TransformHandler;
@@ -5994,7 +6646,7 @@ fn audio_frame_transformer_receives_audio_frames() {
         observations
     }
 
-    with_connected_audio_peers(|sender, receiver| {
+    with_connected_audio_peers_and_factory(|_factory, sender, receiver| {
         // 音声フレームの観測結果をテスト本体へ渡すチャネル。
         let (sender_observations_tx, sender_observations_rx) =
             mpsc::channel::<AudioFrameObservation>();
@@ -6187,7 +6839,7 @@ fn frame_transformer_delivers_transformed_frame_asynchronously() {
         }
     }
 
-    with_connected_audio_peers(|sender, receiver| {
+    with_connected_audio_peers_and_factory(|_factory, sender, receiver| {
         // TransformedFrameDelivery が Send + Sync + Clone であることを型で確認する。
         fn assert_send_sync_clone<T: Send + Sync + Clone>() {}
         assert_send_sync_clone::<TransformedFrameDelivery>();

@@ -64,16 +64,49 @@ WEBRTC_EXPORT void webrtc_VideoTrackInterface_RemoveSink(
     struct webrtc_VideoSinkInterface* sink);
 
 // -------------------------
+// webrtc::MediaSourceInterface
+// -------------------------
+
+// MediaSourceInterface::SourceState 定数
+typedef int webrtc_MediaSourceInterface_SourceState;
+WEBRTC_EXPORT extern const int
+    webrtc_MediaSourceInterface_SourceState_kInitializing;
+WEBRTC_EXPORT extern const int webrtc_MediaSourceInterface_SourceState_kLive;
+WEBRTC_EXPORT extern const int webrtc_MediaSourceInterface_SourceState_kEnded;
+WEBRTC_EXPORT extern const int webrtc_MediaSourceInterface_SourceState_kMuted;
+
+// -------------------------
 // webrtc::AudioSourceInterface
 // -------------------------
 
+struct webrtc_AudioTrackSinkInterface;
+
 WEBRTC_DECLARE_REFCOUNTED(webrtc_AudioSourceInterface);
+
+// 全コールバックは必須（null 非許容）。
+// 呼び出し側は全関数ポインタを非 null で設定しなければならない。
+struct webrtc_AudioSourceInterface_cbs {
+  webrtc_MediaSourceInterface_SourceState (*State)(void* user_data);
+  int (*Remote)(void* user_data);
+  void (*AddSink)(struct webrtc_AudioTrackSinkInterface* sink, void* user_data);
+  void (*RemoveSink)(struct webrtc_AudioTrackSinkInterface* sink,
+                     void* user_data);
+  void (*OnDestroy)(void* user_data);
+};
+
+WEBRTC_EXPORT struct webrtc_AudioSourceInterface_refcounted*
+webrtc_AudioSourceInterface_new(
+    const struct webrtc_AudioSourceInterface_cbs* cbs,
+    void* user_data);
+WEBRTC_EXPORT webrtc_MediaSourceInterface_SourceState
+webrtc_AudioSourceInterface_state(
+    const struct webrtc_AudioSourceInterface* self);
+WEBRTC_EXPORT int webrtc_AudioSourceInterface_remote(
+    const struct webrtc_AudioSourceInterface* self);
 
 // -------------------------
 // webrtc::AudioTrackSinkInterface
 // -------------------------
-
-struct webrtc_AudioTrackSinkInterface;
 
 // 全コールバックは必須（null 非許容）。
 // 呼び出し側は全関数ポインタを非 null で設定しなければならない。
