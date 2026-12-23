@@ -261,6 +261,133 @@ impl Clone for AudioEncoderFactory {
     }
 }
 
+/// 音声ソースの状態。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaSourceState {
+    /// 初期化中。
+    Initializing,
+    /// 動作中。
+    Live,
+    /// 終了済み。
+    Ended,
+    /// ミュート中。
+    Muted,
+    /// 未知の状態。
+    Unknown(i32),
+}
+
+impl MediaSourceState {
+    /// 生の状態値 (`webrtc::MediaSourceInterface::SourceState`) から構築する。
+    ///
+    /// 既知の値は対応するバリアントへ、それ以外の値は `Unknown` へマップする。
+    pub fn from_int(value: i32) -> Self {
+        unsafe {
+            if value == ffi::webrtc_MediaSourceInterface_SourceState_kInitializing {
+                MediaSourceState::Initializing
+            } else if value == ffi::webrtc_MediaSourceInterface_SourceState_kLive {
+                MediaSourceState::Live
+            } else if value == ffi::webrtc_MediaSourceInterface_SourceState_kEnded {
+                MediaSourceState::Ended
+            } else if value == ffi::webrtc_MediaSourceInterface_SourceState_kMuted {
+                MediaSourceState::Muted
+            } else {
+                MediaSourceState::Unknown(value)
+            }
+        }
+    }
+
+    /// 生の状態値 (`webrtc::MediaSourceInterface::SourceState`) を返す。
+    fn to_int(self) -> i32 {
+        unsafe {
+            match self {
+                Self::Initializing => ffi::webrtc_MediaSourceInterface_SourceState_kInitializing,
+                Self::Live => ffi::webrtc_MediaSourceInterface_SourceState_kLive,
+                Self::Ended => ffi::webrtc_MediaSourceInterface_SourceState_kEnded,
+                Self::Muted => ffi::webrtc_MediaSourceInterface_SourceState_kMuted,
+                Self::Unknown(value) => value,
+            }
+        }
+    }
+}
+
+/// 独自の音声ソースを提供するためのハンドラ。
+///
+/// [AudioTrackSource::new_with_handler] に渡すと、音声ソースの操作に応じて各メソッドが
+/// 呼ばれる。
+pub trait AudioTrackSourceHandler: Send + Sync {
+    /// 音声ソースの状態を返す。
+    fn state(&self) -> MediaSourceState;
+
+    /// リモートの音声ソースかどうかを返す。
+    fn remote(&self) -> bool;
+
+    /// sink の登録を通知する。
+    ///
+    /// `sink` は対応する [AudioTrackSourceHandler::remove_sink] が呼ばれるまで有効である。
+    fn add_sink(&self, sink: AudioTrackSinkPtr);
+
+    /// sink の登録解除を通知する。
+    ///
+    /// このメソッドは、このメソッド呼び出し時に実行中だった `sink` の
+    /// [AudioTrackSinkHandler::on_data] コールバックがすべて完了するまで返してはいけない。
+    /// このメソッドの呼び出し後は、この `sink` のコールバックを呼んではならない。
+    fn remove_sink(&self, sink: AudioTrackSinkPtr);
+}
+
+type AudioTrackSourceHandlerState = HandlerState<dyn AudioTrackSourceHandler>;
+
+unsafe extern "C" fn audio_source_state(
+    user_data: *mut c_void,
+) -> ffi::webrtc_MediaSourceInterface_SourceState {
+    assert!(
+        !user_data.is_null(),
+        "audio_source_state: user_data is null"
+    );
+    let state = unsafe { &*(user_data as *const AudioTrackSourceHandlerState) };
+    state.handler.state().to_int()
+}
+
+unsafe extern "C" fn audio_source_remote(user_data: *mut c_void) -> i32 {
+    assert!(
+        !user_data.is_null(),
+        "audio_source_remote: user_data is null"
+    );
+    let state = unsafe { &*(user_data as *const AudioTrackSourceHandlerState) };
+    if state.handler.remote() { 1 } else { 0 }
+}
+
+unsafe extern "C" fn audio_source_add_sink(
+    sink: *mut ffi::webrtc_AudioTrackSinkInterface,
+    user_data: *mut c_void,
+) {
+    assert!(
+        !user_data.is_null(),
+        "audio_source_add_sink: user_data is null"
+    );
+    let state = unsafe { &*(user_data as *const AudioTrackSourceHandlerState) };
+    let sink = expect_non_null(sink, "audio_source_add_sink (sink)");
+    state.handler.add_sink(AudioTrackSinkPtr::from_raw(sink));
+}
+
+unsafe extern "C" fn audio_source_remove_sink(
+    sink: *mut ffi::webrtc_AudioTrackSinkInterface,
+    user_data: *mut c_void,
+) {
+    assert!(
+        !user_data.is_null(),
+        "audio_source_remove_sink: user_data is null"
+    );
+    let state = unsafe { &*(user_data as *const AudioTrackSourceHandlerState) };
+    let sink = expect_non_null(sink, "audio_source_remove_sink (sink)");
+    state.handler.remove_sink(AudioTrackSinkPtr::from_raw(sink));
+}
+
+unsafe extern "C" fn audio_source_on_destroy(user_data: *mut c_void) {
+    unsafe {
+        destroy_handler::<AudioTrackSourceHandlerState>("audio_source_on_destroy", user_data)
+    };
+}
+
 /// webrtc::AudioSourceInterface のラッパー。
 pub struct AudioTrackSource {
     raw_ref: ScopedRef<AudioTrackSourceHandle>,
@@ -273,12 +400,47 @@ impl AudioTrackSource {
         Self { raw_ref }
     }
 
+    /// 独自のハンドラから音声ソースを生成する。
+    ///
+    /// 生成したソースは `PeerConnectionFactory::create_audio_track` に渡して音声トラックを
+    /// 生成できる。
+    pub fn new_with_handler(handler: Box<dyn AudioTrackSourceHandler>) -> Self {
+        let user_data = Box::into_raw(Box::new(HandlerState::new(handler))) as *mut c_void;
+        let cbs = ffi::webrtc_AudioSourceInterface_cbs {
+            State: Some(audio_source_state),
+            Remote: Some(audio_source_remote),
+            AddSink: Some(audio_source_add_sink),
+            RemoveSink: Some(audio_source_remove_sink),
+            OnDestroy: Some(audio_source_on_destroy),
+        };
+        let raw = unsafe {
+            create_with_handler::<AudioTrackSourceHandlerState, _>(
+                "webrtc_AudioSourceInterface_new",
+                user_data,
+                |user_data| ffi::webrtc_AudioSourceInterface_new(&cbs, user_data),
+            )
+        };
+        let raw_ref = ScopedRef::<AudioTrackSourceHandle>::from_raw(raw);
+        Self { raw_ref }
+    }
+
     pub fn as_ptr(&self) -> *mut ffi::webrtc_AudioSourceInterface {
         self.raw_ref.as_ptr()
     }
 
     pub fn as_refcounted_ptr(&self) -> *mut ffi::webrtc_AudioSourceInterface_refcounted {
         self.raw_ref.as_refcounted_ptr()
+    }
+
+    /// 音声ソースの状態を返す。
+    pub fn state(&self) -> MediaSourceState {
+        let state = unsafe { ffi::webrtc_AudioSourceInterface_state(self.raw_ref.as_ptr()) };
+        MediaSourceState::from_int(state)
+    }
+
+    /// リモートの音声ソースかどうかを返す。
+    pub fn remote(&self) -> bool {
+        unsafe { ffi::webrtc_AudioSourceInterface_remote(self.raw_ref.as_ptr()) != 0 }
     }
 }
 
@@ -336,6 +498,9 @@ impl AudioTrack {
     }
 
     /// AudioTrack から AudioTrackSink を解除する。
+    ///
+    /// このメソッドが返った時点で、解除対象の sink の [AudioTrackSinkHandler::on_data]
+    /// コールバックは実行されていない状態となり、以後も実行されない。
     pub fn remove_sink(&self, sink: &AudioTrackSink) {
         unsafe {
             ffi::webrtc_AudioTrackInterface_RemoveSink(self.raw_ref.as_ptr(), sink.as_ptr());
@@ -371,6 +536,9 @@ pub trait AudioTrackSinkHandler: Send {
     ///
     /// `packet_infos` はこの音声フレームを組み立てた RTP パケットの情報である。
     /// 音声サンプルが RTP パケット由来でない場合は空になる。
+    ///
+    /// このコールバック内から、同じ sink を指定した [AudioTrack::remove_sink] を呼んでは
+    /// ならない。登録解除はこのコールバックの完了を待つため、自己デッドロックする。
     #[expect(clippy::too_many_arguments)]
     fn on_data(
         &mut self,
@@ -466,9 +634,10 @@ impl Drop for AudioTrackSink {
 
 /// webrtc::AudioTrackSinkInterface へのライフタイムを持たないポインタ。
 ///
-/// C++ 側が所有する sink を非所有で保持するためのハンドルである。この型は
-/// 指す先の生存期間を保証しないため、呼び出し側が有効であることを保証すること。
-#[derive(Debug, Clone, Copy)]
+/// 登録された sink を非所有で保持するためのハンドルである。この型は指す先の生存期間を
+/// 保証しないため、呼び出し側が有効であることを保証すること。`PartialEq` はポインタの
+/// 同一性で比較する。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioTrackSinkPtr {
     raw: NonNull<ffi::webrtc_AudioTrackSinkInterface>,
 }
@@ -476,7 +645,6 @@ pub struct AudioTrackSinkPtr {
 unsafe impl Send for AudioTrackSinkPtr {}
 
 impl AudioTrackSinkPtr {
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) fn from_raw(raw: NonNull<ffi::webrtc_AudioTrackSinkInterface>) -> Self {
         Self { raw }
     }

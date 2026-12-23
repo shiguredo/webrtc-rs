@@ -256,6 +256,8 @@ assert_eq!(
 
 - `AudioTrackSource` / `AudioTrack`
   - 音声トラック
+- `AudioTrackSourceHandler` / `MediaSourceState`
+  - 独自の音声ソース実装と音声ソースの状態
 - `VideoTrackSource` / `VideoTrack`
   - 映像トラック
 - `AdaptedVideoTrackSource`
@@ -292,7 +294,7 @@ assert_eq!(
   - 映像回転情報
 - `ColorSpace`
   - 色空間情報
-- `AudioTrackSink` / `AudioTrackSinkHandler`
+- `AudioTrackSink` / `AudioTrackSinkHandler` / `AudioTrackSinkPtr`
   - 音声トラックシンク
 - `VoiceActivityDetectorWrapper`
   - 10 ms の音声フレームから音声確率を計算する VAD

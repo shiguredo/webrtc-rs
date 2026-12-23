@@ -9,7 +9,9 @@
 #include <vector>  // IWYU pragma: keep
 
 // WebRTC
+#include <api/make_ref_counted.h>
 #include <api/media_stream_interface.h>
+#include <api/notifier.h>
 #include <api/rtp_packet_infos.h>
 #include <api/scoped_refptr.h>
 #include <api/video/video_frame.h>
@@ -127,12 +129,91 @@ WEBRTC_EXPORT void webrtc_VideoTrackInterface_RemoveSink(
 }
 
 // -------------------------
+// webrtc::MediaSourceInterface
+// -------------------------
+
+extern "C" {
+WEBRTC_EXPORT extern const int
+    webrtc_MediaSourceInterface_SourceState_kInitializing = static_cast<int>(
+        webrtc::MediaSourceInterface::SourceState::kInitializing);
+WEBRTC_EXPORT extern const int webrtc_MediaSourceInterface_SourceState_kLive =
+    static_cast<int>(webrtc::MediaSourceInterface::SourceState::kLive);
+WEBRTC_EXPORT extern const int webrtc_MediaSourceInterface_SourceState_kEnded =
+    static_cast<int>(webrtc::MediaSourceInterface::SourceState::kEnded);
+WEBRTC_EXPORT extern const int webrtc_MediaSourceInterface_SourceState_kMuted =
+    static_cast<int>(webrtc::MediaSourceInterface::SourceState::kMuted);
+}
+
+// -------------------------
 // webrtc::AudioSourceInterface
 // -------------------------
+
+class AudioSourceInterfaceImpl
+    : public webrtc::Notifier<webrtc::AudioSourceInterface> {
+ public:
+  AudioSourceInterfaceImpl(const struct webrtc_AudioSourceInterface_cbs* cbs,
+                           void* user_data)
+      : user_data_(user_data) {
+    assert(cbs != nullptr);
+    assert(cbs->State != nullptr);
+    assert(cbs->Remote != nullptr);
+    assert(cbs->AddSink != nullptr);
+    assert(cbs->RemoveSink != nullptr);
+    assert(cbs->OnDestroy != nullptr);
+    cbs_ = *cbs;
+  }
+
+  ~AudioSourceInterfaceImpl() override { cbs_.OnDestroy(user_data_); }
+
+  webrtc::MediaSourceInterface::SourceState state() const override {
+    return static_cast<webrtc::MediaSourceInterface::SourceState>(
+        cbs_.State(user_data_));
+  }
+
+  bool remote() const override { return cbs_.Remote(user_data_) != 0; }
+
+  void AddSink(webrtc::AudioTrackSinkInterface* sink) override {
+    cbs_.AddSink(reinterpret_cast<struct webrtc_AudioTrackSinkInterface*>(sink),
+                 user_data_);
+  }
+
+  void RemoveSink(webrtc::AudioTrackSinkInterface* sink) override {
+    cbs_.RemoveSink(
+        reinterpret_cast<struct webrtc_AudioTrackSinkInterface*>(sink),
+        user_data_);
+  }
+
+ private:
+  struct webrtc_AudioSourceInterface_cbs cbs_{};
+  void* user_data_;
+};
 
 extern "C" {
 WEBRTC_DEFINE_REFCOUNTED(webrtc_AudioSourceInterface,
                          webrtc::AudioSourceInterface);
+
+WEBRTC_EXPORT struct webrtc_AudioSourceInterface_refcounted*
+webrtc_AudioSourceInterface_new(
+    const struct webrtc_AudioSourceInterface_cbs* cbs,
+    void* user_data) {
+  auto impl =
+      webrtc::make_ref_counted<AudioSourceInterfaceImpl>(cbs, user_data);
+  return reinterpret_cast<struct webrtc_AudioSourceInterface_refcounted*>(
+      impl.release());
+}
+
+WEBRTC_EXPORT webrtc_MediaSourceInterface_SourceState
+webrtc_AudioSourceInterface_state(
+    const struct webrtc_AudioSourceInterface* self) {
+  auto source = reinterpret_cast<const webrtc::AudioSourceInterface*>(self);
+  return static_cast<webrtc_MediaSourceInterface_SourceState>(source->state());
+}
+
+WEBRTC_EXPORT int webrtc_AudioSourceInterface_remote(
+    const struct webrtc_AudioSourceInterface* self) {
+  auto source = reinterpret_cast<const webrtc::AudioSourceInterface*>(self);
+  return source->remote() ? 1 : 0;
+}
 }
 
 // -------------------------
