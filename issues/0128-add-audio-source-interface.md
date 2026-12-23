@@ -1,7 +1,7 @@
 # 独自の AudioSourceInterface を実装できるようにする
 
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-23
 - Branch: feature/add-audio-source-interface
 - Polished: {YYYY-MM-DD}
 
@@ -116,3 +116,16 @@ webrtc-rs は `webrtc_AudioSourceInterface` を参照カウント型として宣
 - README と `skills/shiguredo-webrtc/SKILL.md` の公開 API 一覧を更新する
 - `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功する
 - `CHANGES.md` の `## develop` に `[ADD]` が記載されている
+
+## 解決方法
+
+- webrtc_c に `webrtc_MediaSourceInterface_SourceState` の定数、`webrtc_AudioSourceInterface_cbs`、`webrtc_AudioSourceInterface_new` / `state` / `remote` を追加した
+  - `AudioSourceInterfaceImpl` は `webrtc::Notifier<webrtc::AudioSourceInterface>` を継承し、cbs への転送だけを行う
+- Rust API に `MediaSourceState`、`AudioTrackSourceHandler`、`AudioTrackSource::new_with_handler` / `state` / `remote` を追加した
+  - `state` / `remote` は必須メソッドとし、実装漏れを防ぐため既定実装を置かない
+- `AudioTrackSinkPtr` にポインタ同一性で比較する `PartialEq` / `Eq` を追加し、`from_raw` のテスト専用属性を削除した
+- `AudioTrackSinkPtr::on_data` で登録済み sink へ 10 ms 単位の PCM を送出できること、複数 sink / 複数トラック、`remove_sink` の待機、`PeerConnection` 経由の送信を確認するテストを追加した
+- `on_data` コールバック内から同じ sink の登録解除を呼ぶと自己デッドロックすることを `AudioTrackSinkHandler::on_data` に記載した
+  - `AudioTrack::remove_sink` には、返った時点でコールバックが実行されておらず以後も呼ばれないことを記載した
+- README、`skills/shiguredo-webrtc/SKILL.md`、`CHANGES.md` を更新した
+- `cargo test --workspace --features source-build`、`cargo clippy --workspace --features source-build --all-targets -- -D warnings`、`cargo fmt --all -- --check`、`python3 webrtc/run.py format --check` が成功した
