@@ -28,7 +28,7 @@ pub enum VideoContentType {
 }
 
 impl VideoContentType {
-    pub(crate) fn from_raw(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_VideoContentType_UNSPECIFIED } {
             Self::Unspecified
         } else if value == unsafe { ffi::webrtc_VideoContentType_SCREENSHARE } {
@@ -38,7 +38,7 @@ impl VideoContentType {
         }
     }
 
-    pub(crate) fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             Self::Unspecified => unsafe { ffi::webrtc_VideoContentType_UNSPECIFIED },
             Self::Screenshare => unsafe { ffi::webrtc_VideoContentType_SCREENSHARE },
@@ -64,7 +64,7 @@ pub enum DecodeTargetIndication {
 }
 
 impl DecodeTargetIndication {
-    pub(crate) fn from_raw(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_DecodeTargetIndication_NotPresent } {
             Self::NotPresent
         } else if value == unsafe { ffi::webrtc_DecodeTargetIndication_Discardable } {
@@ -78,7 +78,7 @@ impl DecodeTargetIndication {
         }
     }
 
-    pub(crate) fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             Self::NotPresent => unsafe { ffi::webrtc_DecodeTargetIndication_NotPresent },
             Self::Discardable => unsafe { ffi::webrtc_DecodeTargetIndication_Discardable },
@@ -117,10 +117,6 @@ pub enum TransformableFrameDirection {
 }
 
 impl TransformableFrameDirection {
-    /// C API が返す方向の値を、Rust の方向へ変換する。
-    ///
-    /// libwebrtc の `TransformableFrameInterface::Direction` に定義されていない値は
-    /// `Other` として保持する。
     pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_TransformableFrameInterface_Direction_kUnknown } {
             Self::Unknown
@@ -130,6 +126,17 @@ impl TransformableFrameDirection {
             Self::Sender
         } else {
             Self::Other(value)
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        match self {
+            Self::Unknown => unsafe { ffi::webrtc_TransformableFrameInterface_Direction_kUnknown },
+            Self::Receiver => unsafe {
+                ffi::webrtc_TransformableFrameInterface_Direction_kReceiver
+            },
+            Self::Sender => unsafe { ffi::webrtc_TransformableFrameInterface_Direction_kSender },
+            Self::Other(value) => value,
         }
     }
 }
@@ -150,10 +157,6 @@ pub enum TransformableAudioFrameType {
 }
 
 impl TransformableAudioFrameType {
-    /// C API が返す種別の値を、`TransformableAudioFrameType` へ変換する。
-    ///
-    /// libwebrtc の `TransformableAudioFrameInterface::FrameType` に定義されていない
-    /// 値は `Unknown` としてそのまま保持する。
     pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame } {
             Self::Empty
@@ -167,6 +170,21 @@ impl TransformableAudioFrameType {
             Self::ComfortNoise
         } else {
             Self::Unknown(value)
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        match self {
+            Self::Empty => unsafe {
+                ffi::webrtc_TransformableAudioFrameInterface_FrameType_kEmptyFrame
+            },
+            Self::Speech => unsafe {
+                ffi::webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameSpeech
+            },
+            Self::ComfortNoise => unsafe {
+                ffi::webrtc_TransformableAudioFrameInterface_FrameType_kAudioFrameCN
+            },
+            Self::Unknown(value) => value,
         }
     }
 }

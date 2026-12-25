@@ -269,7 +269,7 @@ libwebrtc の `scoped_refptr` 相当を Rust 側で安全に扱うための型:
 ## ログ機能
 
 - `log` モジュール (`rtc_base::logging::log`):
-  - `Severity` enum (`Verbose`, `Info`, `Warning`, `Error`, `None`, `Raw(i32)`)
+  - `Severity` enum (`Verbose`, `Info`, `Warning`, `Error`, `None`, `Unknown(i32)`)
   - `LoggingConfig` (new / set_* / getter で `min_severity` / `debug_severity` / `log_thread` / `log_timestamp` / `log_queue_name` / `log_to_stderr` / `log_prefix` を設定できる)
   - `initialize_logging(LoggingConfig)`, `print(severity, file, line, message)`
 - ログマクロ: `rtc_log_verbose!`, `rtc_log_info!`, `rtc_log_warning!`, `rtc_log_error!`

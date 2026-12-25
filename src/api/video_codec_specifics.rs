@@ -15,7 +15,7 @@ pub enum H264PacketizationMode {
 }
 
 impl H264PacketizationMode {
-    pub(crate) fn from_raw(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_H264PacketizationMode_NonInterleaved } {
             Self::NonInterleaved
         } else if value == unsafe { ffi::webrtc_H264PacketizationMode_SingleNalUnit } {
@@ -25,7 +25,7 @@ impl H264PacketizationMode {
         }
     }
 
-    pub(crate) fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             Self::NonInterleaved => unsafe { ffi::webrtc_H264PacketizationMode_NonInterleaved },
             Self::SingleNalUnit => unsafe { ffi::webrtc_H264PacketizationMode_SingleNalUnit },
@@ -49,7 +49,7 @@ pub enum H264PacketizationType {
 }
 
 impl H264PacketizationType {
-    pub(crate) fn from_raw(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         if value == unsafe { ffi::webrtc_H264PacketizationType_SingleNalu } {
             Self::SingleNalu
         } else if value == unsafe { ffi::webrtc_H264PacketizationType_StapA } {
@@ -61,7 +61,7 @@ impl H264PacketizationType {
         }
     }
 
-    pub(crate) fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             Self::SingleNalu => unsafe { ffi::webrtc_H264PacketizationType_SingleNalu },
             Self::StapA => unsafe { ffi::webrtc_H264PacketizationType_StapA },

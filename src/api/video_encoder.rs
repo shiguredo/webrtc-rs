@@ -1397,23 +1397,24 @@ pub enum VideoEncoderEncodedImageCallbackResultError {
 }
 
 impl VideoEncoderEncodedImageCallbackResultError {
-    fn from_raw(value: i32) -> Self {
-        if value == 0 {
-            Self::Ok
-        } else if value == 1 {
-            Self::ErrorSendFailed
+    pub fn from_raw(value: i32) -> Option<Self> {
+        let ok = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK as i32;
+        let error_send_failed = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED as i32;
+        if value == ok {
+            Some(Self::Ok)
+        } else if value == error_send_failed {
+            Some(Self::ErrorSendFailed)
         } else {
-            panic!(
-                "BUG: unknown EncodedImageCallback::Result::Error value: {}",
-                value
-            );
+            None
         }
     }
 
-    fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
+        let ok = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK as i32;
+        let error_send_failed = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED as i32;
         match self {
-            Self::Ok => 0,
-            Self::ErrorSendFailed => 1,
+            Self::Ok => ok,
+            Self::ErrorSendFailed => error_send_failed,
         }
     }
 }
@@ -1483,7 +1484,13 @@ impl VideoEncoderEncodedImageCallbackResult {
     pub fn error(&self) -> VideoEncoderEncodedImageCallbackResultError {
         let value =
             unsafe { ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_error(self.as_ptr()) };
-        VideoEncoderEncodedImageCallbackResultError::from_raw(value)
+        match VideoEncoderEncodedImageCallbackResultError::from_raw(value) {
+            Some(error) => error,
+            None => panic!(
+                "BUG: unknown EncodedImageCallback::Result::Error value: {}",
+                value
+            ),
+        }
     }
 
     pub fn set_error(&mut self, error: VideoEncoderEncodedImageCallbackResultError) {

@@ -65,7 +65,7 @@ pub enum SdpType {
 }
 
 impl SdpType {
-    pub fn from_int(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_SdpType_kOffer {
                 SdpType::Offer
@@ -81,7 +81,7 @@ impl SdpType {
         }
     }
 
-    pub fn to_int(&self) -> i32 {
+    pub fn to_raw(&self) -> i32 {
         match self {
             SdpType::Offer => unsafe { ffi::webrtc_SdpType_kOffer },
             SdpType::PrAnswer => unsafe { ffi::webrtc_SdpType_kPrAnswer },
@@ -103,7 +103,7 @@ impl SessionDescription {
     pub fn new(sdp_type: SdpType, sdp: &str) -> Result<Self> {
         let raw = unsafe {
             ffi::webrtc_CreateSessionDescription(
-                sdp_type.to_int(),
+                sdp_type.to_raw(),
                 sdp.as_ptr() as *const _,
                 sdp.len(),
             )
@@ -126,7 +126,7 @@ impl SessionDescription {
     pub fn sdp_type(&self) -> SdpType {
         let raw = self.raw();
         let ty = unsafe { ffi::webrtc_SessionDescriptionInterface_GetType(raw.as_ptr()) };
-        SdpType::from_int(ty)
+        SdpType::from_raw(ty)
     }
 
     pub fn to_string(&self) -> Result<String> {

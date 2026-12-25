@@ -16,7 +16,7 @@ pub enum DtlsTransportState {
 }
 
 impl DtlsTransportState {
-    pub fn from_int(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_DtlsTransportState_kNew {
                 DtlsTransportState::New
@@ -30,6 +30,19 @@ impl DtlsTransportState {
                 DtlsTransportState::Failed
             } else {
                 DtlsTransportState::Unknown(value)
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        unsafe {
+            match self {
+                DtlsTransportState::New => ffi::webrtc_DtlsTransportState_kNew,
+                DtlsTransportState::Connecting => ffi::webrtc_DtlsTransportState_kConnecting,
+                DtlsTransportState::Connected => ffi::webrtc_DtlsTransportState_kConnected,
+                DtlsTransportState::Closed => ffi::webrtc_DtlsTransportState_kClosed,
+                DtlsTransportState::Failed => ffi::webrtc_DtlsTransportState_kFailed,
+                DtlsTransportState::Unknown(value) => value,
             }
         }
     }
@@ -59,7 +72,7 @@ impl DtlsTransport {
     /// どのスレッドからでも呼び出せる。
     pub fn state(&self) -> DtlsTransportState {
         let state = unsafe { ffi::webrtc_DtlsTransportInterface_state(self.raw_ref.as_ptr()) };
-        DtlsTransportState::from_int(state)
+        DtlsTransportState::from_raw(state)
     }
 
     /// Observer を登録する。
@@ -119,7 +132,7 @@ unsafe extern "C" fn dtls_observer_on_state_change(new_state: i32, user_data: *m
     let state = unsafe { &mut *(user_data as *mut DtlsTransportObserverHandlerState) };
     state
         .handler
-        .on_state_change(DtlsTransportState::from_int(new_state));
+        .on_state_change(DtlsTransportState::from_raw(new_state));
 }
 
 unsafe extern "C" fn dtls_observer_on_error(user_data: *mut c_void) {

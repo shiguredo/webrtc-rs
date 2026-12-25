@@ -64,7 +64,7 @@ impl ScalabilityMode {
         CxxString::from_unique(raw).to_string()
     }
 
-    fn from_raw(value: i32) -> Option<Self> {
+    pub fn from_raw(value: i32) -> Option<Self> {
         unsafe {
             match value {
                 x if x == ffi::webrtc_ScalabilityMode_L1T1 => Some(Self::L1T1),
@@ -106,7 +106,7 @@ impl ScalabilityMode {
         }
     }
 
-    fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         unsafe {
             match self {
                 Self::L1T1 => ffi::webrtc_ScalabilityMode_L1T1,

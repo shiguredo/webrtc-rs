@@ -571,21 +571,29 @@ fn string_vector_get_mut() {
 #[test]
 fn sdp_type_round_trip() {
     let offer = SdpType::Offer;
-    let val = offer.to_int();
-    let back = SdpType::from_int(val);
+    let val = offer.to_raw();
+    let back = SdpType::from_raw(val);
     assert_eq!(back, SdpType::Offer);
+
+    // 未知の値は Unknown として保持され、同じ値へ戻ることを確認する。
+    assert_eq!(SdpType::from_raw(999), SdpType::Unknown(999));
+    assert_eq!(SdpType::Unknown(999).to_raw(), 999);
 }
 
 #[test]
 fn media_type_constants() {
     assert_eq!(
-        MediaType::from_int(MediaType::Audio.to_int()),
+        MediaType::from_raw(MediaType::Audio.to_raw()),
         MediaType::Audio
     );
     assert_eq!(
-        MediaType::from_int(MediaType::Video.to_int()),
+        MediaType::from_raw(MediaType::Video.to_raw()),
         MediaType::Video
     );
+
+    // 未知の値は Unknown として保持され、同じ値へ戻ることを確認する。
+    assert_eq!(MediaType::from_raw(999), MediaType::Unknown(999));
+    assert_eq!(MediaType::Unknown(999).to_raw(), 999);
 }
 
 #[test]
@@ -844,6 +852,18 @@ fn scalability_mode_round_trip() {
             .expect("ScalabilityMode の文字列化に失敗しました"),
         "L2T2"
     );
+
+    // 既知の値が from_raw と to_raw で往復することを確認する。
+    for mode in [
+        ScalabilityMode::L1T1,
+        ScalabilityMode::L2T2,
+        ScalabilityMode::S3T3h,
+    ] {
+        assert_eq!(ScalabilityMode::from_raw(mode.to_raw()), Some(mode));
+    }
+
+    // 未知の値は None を返すことを確認する。
+    assert_eq!(ScalabilityMode::from_raw(999), None);
 }
 
 #[test]
@@ -2999,17 +3019,18 @@ fn peer_connection_set_configuration_rejects_audio_jitter_buffer_change() {
 #[test]
 fn tls_cert_policy_round_trip() {
     assert_eq!(
-        TlsCertPolicy::from_int(TlsCertPolicy::Secure.to_int()),
+        TlsCertPolicy::from_raw(TlsCertPolicy::Secure.to_raw()),
         TlsCertPolicy::Secure
     );
     assert_eq!(
-        TlsCertPolicy::from_int(TlsCertPolicy::InsecureNoCheck.to_int()),
+        TlsCertPolicy::from_raw(TlsCertPolicy::InsecureNoCheck.to_raw()),
         TlsCertPolicy::InsecureNoCheck
     );
     assert_eq!(
-        TlsCertPolicy::from_int(123456),
+        TlsCertPolicy::from_raw(123456),
         TlsCertPolicy::Unknown(123456)
     );
+    assert_eq!(TlsCertPolicy::Unknown(123456).to_raw(), 123456);
 }
 
 #[test]
@@ -3182,9 +3203,10 @@ fn rtp_encoding_parameters_and_transceiver_init() {
     assert!(!enc.request_key_frame());
     assert!(enc.num_temporal_layers().is_none());
     let mid = Priority::Medium;
-    assert_eq!(Priority::from_int(mid.to_int()), mid);
+    assert_eq!(Priority::from_raw(mid.to_raw()), mid);
     let unknown = 123456;
-    assert_eq!(Priority::from_int(unknown), Priority::Unknown(unknown));
+    assert_eq!(Priority::from_raw(unknown), Priority::Unknown(unknown));
+    assert_eq!(Priority::Unknown(unknown).to_raw(), unknown);
     enc.set_network_priority(Priority::Unknown(unknown));
     assert_eq!(enc.network_priority(), Priority::Unknown(unknown));
     assert_eq!(enc.rid().expect("rid の取得に失敗しました"), "f");
@@ -4058,7 +4080,7 @@ fn rtp_receiver_stream_ids() {
 }
 
 #[test]
-fn signaling_state_from_int_and_to_int() {
+fn signaling_state_from_raw_and_to_raw() {
     // C 側の定数と Rust 側の値が双方向に対応していることを確認する。
     let cases = [
         (
@@ -4088,20 +4110,20 @@ fn signaling_state_from_int_and_to_int() {
     ];
     for (value, expected) in cases {
         assert_eq!(
-            SignalingState::from_int(value),
+            SignalingState::from_raw(value),
             expected,
-            "SignalingState の from_int が定数に対応していません"
+            "SignalingState の from_raw が定数に対応していません"
         );
         assert_eq!(
-            expected.to_int(),
+            expected.to_raw(),
             value,
-            "SignalingState の to_int が定数に対応していません"
+            "SignalingState の to_raw が定数に対応していません"
         );
     }
 
     // 未知の値は Unknown として保持され、そのまま戻る。
-    assert_eq!(SignalingState::from_int(999), SignalingState::Unknown(999));
-    assert_eq!(SignalingState::Unknown(999).to_int(), 999);
+    assert_eq!(SignalingState::from_raw(999), SignalingState::Unknown(999));
+    assert_eq!(SignalingState::Unknown(999).to_raw(), 999);
 }
 
 #[test]
@@ -4193,21 +4215,22 @@ fn signaling_state_change_is_observed() {
 fn media_stream_track_state() {
     // 整数と列挙の対応を確認する。C 側の定数との対応が崩れていないことも見る。
     assert_eq!(
-        MediaStreamTrackState::from_int(unsafe {
+        MediaStreamTrackState::from_raw(unsafe {
             ffi::webrtc_MediaStreamTrackInterface_TrackState_kLive
         }),
         MediaStreamTrackState::Live
     );
     assert_eq!(
-        MediaStreamTrackState::from_int(unsafe {
+        MediaStreamTrackState::from_raw(unsafe {
             ffi::webrtc_MediaStreamTrackInterface_TrackState_kEnded
         }),
         MediaStreamTrackState::Ended
     );
     assert_eq!(
-        MediaStreamTrackState::from_int(999),
+        MediaStreamTrackState::from_raw(999),
         MediaStreamTrackState::Unknown(999)
     );
+    assert_eq!(MediaStreamTrackState::Unknown(999).to_raw(), 999);
 
     // Factory を組み立てる。
     let dec_audio = AudioDecoderFactory::builtin();
@@ -6513,6 +6536,11 @@ fn transformable_frame_direction_from_raw() {
         TransformableFrameDirection::Other(999),
         "定義されていない値が Other として保持されていません"
     );
+    assert_eq!(
+        TransformableFrameDirection::Other(999).to_raw(),
+        999,
+        "Other が保持する値がそのまま返っていません"
+    );
 }
 
 #[test]
@@ -6545,6 +6573,11 @@ fn audio_frame_type_from_raw() {
         TransformableAudioFrameType::from_raw(999),
         TransformableAudioFrameType::Unknown(999),
         "未知の値が Unknown として保持されていません"
+    );
+    assert_eq!(
+        TransformableAudioFrameType::Unknown(999).to_raw(),
+        999,
+        "Unknown が保持する値がそのまま返っていません"
     );
 }
 
@@ -8078,4 +8111,239 @@ fn audio_frame_clone_copies_state() {
     let muted = src.clone();
     assert!(muted.muted());
     assert!(muted.data().iter().all(|&sample| sample == 0));
+}
+
+#[test]
+fn peer_connection_enum_raw_unknown_round_trip() {
+    // 未知の値を保持するバリアントを持つ enum が、未知の値をそのまま保持して返すことを確認する。
+
+    // PeerConnectionState
+    let value = 123456;
+    assert_eq!(
+        PeerConnectionState::from_raw(value),
+        PeerConnectionState::Unknown(value)
+    );
+    assert_eq!(PeerConnectionState::Unknown(value).to_raw(), value);
+
+    // IceConnectionState
+    assert_eq!(
+        IceConnectionState::from_raw(value),
+        IceConnectionState::Unknown(value)
+    );
+    assert_eq!(IceConnectionState::Unknown(value).to_raw(), value);
+
+    // IceGatheringState
+    assert_eq!(
+        IceGatheringState::from_raw(value),
+        IceGatheringState::Unknown(value)
+    );
+    assert_eq!(IceGatheringState::Unknown(value).to_raw(), value);
+
+    // IceTransportsType
+    assert_eq!(
+        IceTransportsType::from_raw(value),
+        IceTransportsType::Unknown(value)
+    );
+    assert_eq!(IceTransportsType::Unknown(value).to_raw(), value);
+
+    // DataChannelState
+    assert_eq!(
+        DataChannelState::from_raw(value),
+        DataChannelState::Unknown(value)
+    );
+    assert_eq!(DataChannelState::Unknown(value).to_raw(), value);
+
+    // DtlsTransportState
+    assert_eq!(
+        DtlsTransportState::from_raw(value),
+        DtlsTransportState::Unknown(value)
+    );
+    assert_eq!(DtlsTransportState::Unknown(value).to_raw(), value);
+}
+
+#[test]
+fn rtp_enum_raw_unknown_round_trip() {
+    // 未知の値を保持するバリアントを持つ enum が、未知の値をそのまま保持して返すことを確認する。
+    let value = 123456;
+
+    // DegradationPreference
+    assert_eq!(
+        DegradationPreference::from_raw(value),
+        DegradationPreference::Unknown(value)
+    );
+    assert_eq!(DegradationPreference::Unknown(value).to_raw(), value);
+
+    // RtpTransceiverDirection
+    assert_eq!(
+        RtpTransceiverDirection::from_raw(value),
+        RtpTransceiverDirection::Unknown(value)
+    );
+    assert_eq!(RtpTransceiverDirection::Unknown(value).to_raw(), value);
+}
+
+#[test]
+fn audio_enum_raw_unknown_round_trip() {
+    // 未知の値を保持するバリアントを持つ enum が、未知の値をそのまま保持して返すことを確認する。
+    let value = 123456;
+
+    // MediaSourceState
+    assert_eq!(
+        MediaSourceState::from_raw(value),
+        MediaSourceState::Unknown(value)
+    );
+    assert_eq!(MediaSourceState::Unknown(value).to_raw(), value);
+
+    // AudioDeviceModuleAudioLayer
+    assert_eq!(
+        AudioDeviceModuleAudioLayer::from_raw(value),
+        AudioDeviceModuleAudioLayer::Unknown(value)
+    );
+    assert_eq!(AudioDeviceModuleAudioLayer::Unknown(value).to_raw(), value);
+
+    // AudioEncoderApplication
+    assert_eq!(
+        AudioEncoderApplication::from_raw(value),
+        AudioEncoderApplication::Unknown(value)
+    );
+    assert_eq!(AudioEncoderApplication::Unknown(value).to_raw(), value);
+
+    // AudioSpeechType
+    assert_eq!(
+        AudioSpeechType::from_raw(value),
+        AudioSpeechType::Unknown(value)
+    );
+    assert_eq!(AudioSpeechType::Unknown(value).to_raw(), value);
+}
+
+#[test]
+fn video_enum_raw_unknown_round_trip() {
+    // 未知の値を保持するバリアントを持つ enum が、未知の値をそのまま保持して返すことを確認する。
+    let value = 123456;
+
+    // VideoFrameBufferKind
+    assert_eq!(
+        VideoFrameBufferKind::from_raw(value),
+        VideoFrameBufferKind::Unknown(value)
+    );
+    assert_eq!(VideoFrameBufferKind::Unknown(value).to_raw(), value);
+
+    // VideoRotation
+    assert_eq!(
+        VideoRotation::from_raw(value),
+        VideoRotation::Unknown(value)
+    );
+    assert_eq!(VideoRotation::Unknown(value).to_raw(), value);
+
+    // VideoFrameType
+    assert_eq!(
+        VideoFrameType::from_raw(value),
+        VideoFrameType::Unknown(value)
+    );
+    assert_eq!(VideoFrameType::Unknown(value).to_raw(), value);
+
+    // VideoCodecType
+    assert_eq!(
+        VideoCodecType::from_raw(value),
+        VideoCodecType::Unknown(value)
+    );
+    assert_eq!(VideoCodecType::Unknown(value).to_raw(), value);
+
+    // VideoCodecStatus
+    assert_eq!(
+        VideoCodecStatus::from_raw(value),
+        VideoCodecStatus::Unknown(value)
+    );
+    assert_eq!(VideoCodecStatus::Unknown(value).to_raw(), value);
+
+    // VideoContentType
+    assert_eq!(
+        VideoContentType::from_raw(value),
+        VideoContentType::Unknown(value)
+    );
+    assert_eq!(VideoContentType::Unknown(value).to_raw(), value);
+
+    // DecodeTargetIndication
+    assert_eq!(
+        DecodeTargetIndication::from_raw(value),
+        DecodeTargetIndication::Unknown(value)
+    );
+    assert_eq!(DecodeTargetIndication::Unknown(value).to_raw(), value);
+
+    // H264PacketizationMode
+    assert_eq!(
+        H264PacketizationMode::from_raw(value),
+        H264PacketizationMode::Unknown(value)
+    );
+    assert_eq!(H264PacketizationMode::Unknown(value).to_raw(), value);
+
+    // H264PacketizationType
+    assert_eq!(
+        H264PacketizationType::from_raw(value),
+        H264PacketizationType::Unknown(value)
+    );
+    assert_eq!(H264PacketizationType::Unknown(value).to_raw(), value);
+}
+
+#[test]
+fn logging_severity_raw_unknown_round_trip() {
+    // 未知の値を保持する Unknown バリアントが、未知の値をそのまま保持して返すことを確認する。
+    let value = 123456;
+    assert_eq!(
+        log::Severity::from_raw(value),
+        log::Severity::Unknown(value)
+    );
+    assert_eq!(log::Severity::Unknown(value).to_raw(), value);
+}
+
+#[test]
+fn libyuv_raw_round_trip() {
+    // LibyuvFourcc の raw 値は u32 として扱われることを確認する。
+    let argb: u32 = LibyuvFourcc::Argb.to_raw();
+    assert_eq!(LibyuvFourcc::from_raw(argb), Some(LibyuvFourcc::Argb));
+    let bgra: u32 = LibyuvFourcc::Bgra.to_raw();
+    assert_eq!(LibyuvFourcc::from_raw(bgra), Some(LibyuvFourcc::Bgra));
+    let mjpg: u32 = LibyuvFourcc::Mjpg.to_raw();
+    assert_eq!(LibyuvFourcc::from_raw(mjpg), Some(LibyuvFourcc::Mjpg));
+
+    // LibyuvFourcc は未知の値に対して None を返すことを確認する。
+    assert_eq!(LibyuvFourcc::from_raw(u32::MAX), None);
+
+    // LibyuvRotationMode は既知の値が from_raw と to_raw で往復することを確認する。
+    for mode in [
+        LibyuvRotationMode::Rotate0,
+        LibyuvRotationMode::Rotate90,
+        LibyuvRotationMode::Rotate180,
+        LibyuvRotationMode::Rotate270,
+    ] {
+        assert_eq!(LibyuvRotationMode::from_raw(mode.to_raw()), Some(mode));
+    }
+
+    // LibyuvRotationMode は未知の値に対して None を返すことを確認する。
+    assert_eq!(LibyuvRotationMode::from_raw(999), None);
+}
+
+#[test]
+fn video_encoder_encoded_image_callback_result_error_raw_round_trip() {
+    // raw 値が C API の定数と一致し、from_raw と to_raw で往復することを確認する。
+    let ok = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK as i32;
+    let error_send_failed = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED as i32;
+    assert_eq!(VideoEncoderEncodedImageCallbackResultError::Ok.to_raw(), ok);
+    assert_eq!(
+        VideoEncoderEncodedImageCallbackResultError::ErrorSendFailed.to_raw(),
+        error_send_failed
+    );
+    assert_eq!(
+        VideoEncoderEncodedImageCallbackResultError::from_raw(ok),
+        Some(VideoEncoderEncodedImageCallbackResultError::Ok)
+    );
+    assert_eq!(
+        VideoEncoderEncodedImageCallbackResultError::from_raw(error_send_failed),
+        Some(VideoEncoderEncodedImageCallbackResultError::ErrorSendFailed)
+    );
+
+    // 未知の値は None を返すことを確認する。
+    assert_eq!(
+        VideoEncoderEncodedImageCallbackResultError::from_raw(999),
+        None
+    );
 }

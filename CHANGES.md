@@ -11,6 +11,10 @@
 
 ## develop
 
+- [CHANGE] 公開 enum の数値変換 API を `from_raw` / `to_raw` に統一する
+  - `from_int` / `to_int` を削除し、`from_raw` / `to_raw` に変更する
+  - `Severity::Raw(i32)` を `Severity::Unknown(i32)` に改名する
+  - @melpon
 - [CHANGE] `AudioTrackSinkHandler::on_data` のシグネチャを変更し、`absolute_capture_timestamp_ms` と `RtpPacketInfos` を受け取れるようにする
   - `AudioTrackSinkHandler::on_data` に `absolute_capture_timestamp_ms: Option<i64>` と `packet_infos: RtpPacketInfosRef<'_>` を追加する
   - `AudioTrackSinkPtr` を追加し、`on_data` で sink へ音声データを流せるようにする
@@ -25,6 +29,11 @@
   - `FrameTransformerHandler` は `Send` のみを要求し、`Sync` を要求しなくなる。1 エンドポイント内の複数 SSRC (simulcast) は同じ transformer が扱う
   - @melpon
 - [CHANGE] `TransformableFrameDirection` の `Unknown(i32)` を削除し、値を持たない `Unknown` と定義外の値を保持する `Other(i32)` を用意する
+  - @melpon
+- [ADD] 数値 enum の `from_raw` / `to_raw` を公開する
+  - 片方向だけだった変換関数と非公開だった変換関数を公開し、すべての数値 enum で両方向の変換を利用できるようにする
+  - 未知の値を保持するバリアントがない enum の `from_raw` は、未知の値に対して `None` を返す
+  - `LibyuvFourcc` の raw 値は `u32`、そのほかの enum の raw 値は `i32` とする
   - @melpon
 - [ADD] 音声フレームのミックスとリサンプルを行えるようにする
   - `AudioFrame` / `PushResamplerInt16` / `remix_and_resample` を追加する
