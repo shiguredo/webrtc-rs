@@ -1,7 +1,7 @@
 # enum の数値変換 API を from_raw / to_raw に統一する
 
 - Created: 2026-12-25
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-25
 - Branch: feature/change-unify-enum-raw-api
 - Polished: {YYYY-MM-DD}
 
@@ -92,3 +92,13 @@ C API の数値に対応する公開 enum の変換 API を `from_raw` / `to_raw
 - `0099-add-media-stream-track-state.md`
 - `0124-add-transformable-audio-frame.md`
 - `0128-add-audio-source-interface.md`
+
+## 解決方法
+
+- 35 個の数値 enum の変換 API を `pub fn from_raw` / `pub fn to_raw` に統一し、`from_int` / `to_int` を削除した
+- 片方向しかなかった変換関数と、`pub(crate)` または private だった変換関数を public にした
+- 未知値を保持する variant を `Unknown(i32)` に統一し、`Severity::Raw(i32)` を `Severity::Unknown(i32)` に改名した
+- `VideoEncoderEncodedImageCallbackResultError` の 0 / 1 を `ffi` の定数に置き換え、未知の値は `from_raw` が `None` を返すようにした
+- 未知値 variant の往復、`None` を返すこと、`LibyuvFourcc` の `u32` 扱い、`ffi` 定数との一致をテストで確認した
+- `CODEBASE.md` と `webrtc/RULES.md` に enum の raw 値変換と、enum 追加時にすべての列挙子を移植する規約を追加した
+- `CHANGES.md` の `## develop` に `[CHANGE]` と `[ADD]` を追加した
