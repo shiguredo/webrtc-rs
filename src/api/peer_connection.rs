@@ -295,7 +295,7 @@ impl PeerConnectionFactory {
             unsafe {
                 ffi::webrtc_PeerConnectionFactoryInterface_GetRtpSenderCapabilities(
                     self.as_ptr(),
-                    media_type.to_int(),
+                    media_type.to_raw(),
                 )
             },
             "webrtc_PeerConnectionFactoryInterface_GetRtpSenderCapabilities",
@@ -308,7 +308,7 @@ impl PeerConnectionFactory {
             unsafe {
                 ffi::webrtc_PeerConnectionFactoryInterface_GetRtpReceiverCapabilities(
                     self.as_ptr(),
-                    media_type.to_int(),
+                    media_type.to_raw(),
                 )
             },
             "webrtc_PeerConnectionFactoryInterface_GetRtpReceiverCapabilities",
@@ -539,7 +539,7 @@ impl PeerConnectionRtcConfiguration {
         unsafe {
             ffi::webrtc_PeerConnectionInterface_RTCConfiguration_set_type(
                 self.raw.as_ptr(),
-                ice_type.to_int(),
+                ice_type.to_raw(),
             );
         }
     }
@@ -677,7 +677,15 @@ pub enum IceTransportsType {
 }
 
 impl IceTransportsType {
-    pub fn to_int(self) -> i32 {
+    pub fn from_raw(value: i32) -> Self {
+        if value == unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kRelay } {
+            Self::Relay
+        } else {
+            Self::Unknown(value)
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
         match self {
             IceTransportsType::Relay => unsafe {
                 ffi::webrtc_PeerConnectionInterface_IceTransportsType_kRelay
@@ -696,7 +704,7 @@ pub enum TlsCertPolicy {
 }
 
 impl TlsCertPolicy {
-    pub fn from_int(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_PeerConnectionInterface_TlsCertPolicy_kTlsCertPolicySecure {
                 TlsCertPolicy::Secure
@@ -710,7 +718,7 @@ impl TlsCertPolicy {
         }
     }
 
-    pub fn to_int(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             TlsCertPolicy::Secure => unsafe {
                 ffi::webrtc_PeerConnectionInterface_TlsCertPolicy_kTlsCertPolicySecure
@@ -874,7 +882,7 @@ impl<'a> IceServerRefMut<'a> {
         unsafe {
             ffi::webrtc_PeerConnectionInterface_IceServer_set_tls_cert_policy(
                 self.raw.as_ptr(),
-                tls_cert_policy.to_int(),
+                tls_cert_policy.to_raw(),
             );
         }
     }
@@ -1290,7 +1298,7 @@ pub enum SignalingState {
 }
 
 impl SignalingState {
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         unsafe {
             if v == ffi::webrtc_PeerConnectionInterface_SignalingState_kStable {
                 SignalingState::Stable
@@ -1310,7 +1318,7 @@ impl SignalingState {
         }
     }
 
-    pub fn to_int(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             SignalingState::Stable => unsafe {
                 ffi::webrtc_PeerConnectionInterface_SignalingState_kStable
@@ -1348,7 +1356,7 @@ pub enum PeerConnectionState {
 }
 
 impl PeerConnectionState {
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         unsafe {
             if v == ffi::webrtc_PeerConnectionInterface_PeerConnectionState_kNew {
                 PeerConnectionState::New
@@ -1368,7 +1376,7 @@ impl PeerConnectionState {
         }
     }
 
-    pub fn to_int(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             PeerConnectionState::New => unsafe {
                 ffi::webrtc_PeerConnectionInterface_PeerConnectionState_kNew
@@ -1408,7 +1416,7 @@ pub enum IceConnectionState {
 }
 
 impl IceConnectionState {
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         unsafe {
             if v == ffi::webrtc_PeerConnectionInterface_IceConnectionState_kIceConnectionNew {
                 IceConnectionState::New
@@ -1445,7 +1453,7 @@ impl IceConnectionState {
         }
     }
 
-    pub fn to_int(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             IceConnectionState::New => unsafe {
                 ffi::webrtc_PeerConnectionInterface_IceConnectionState_kIceConnectionNew
@@ -1486,7 +1494,7 @@ pub enum IceGatheringState {
 }
 
 impl IceGatheringState {
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         unsafe {
             if v == ffi::webrtc_PeerConnectionInterface_IceGatheringState_kIceGatheringNew {
                 IceGatheringState::New
@@ -1504,7 +1512,7 @@ impl IceGatheringState {
         }
     }
 
-    pub fn to_int(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         match self {
             IceGatheringState::New => unsafe {
                 ffi::webrtc_PeerConnectionInterface_IceGatheringState_kIceGatheringNew
@@ -1560,7 +1568,7 @@ unsafe extern "C" fn observer_on_signaling_change(new_state: i32, user_data: *mu
     let state = unsafe { &mut *(user_data as *mut PeerConnectionObserverHandlerState) };
     state
         .handler
-        .on_signaling_change(SignalingState::from_int(new_state));
+        .on_signaling_change(SignalingState::from_raw(new_state));
 }
 
 unsafe extern "C" fn observer_on_connection_change(new_state: i32, user_data: *mut c_void) {
@@ -1568,7 +1576,7 @@ unsafe extern "C" fn observer_on_connection_change(new_state: i32, user_data: *m
     let state = unsafe { &mut *(user_data as *mut PeerConnectionObserverHandlerState) };
     state
         .handler
-        .on_connection_change(PeerConnectionState::from_int(new_state));
+        .on_connection_change(PeerConnectionState::from_raw(new_state));
 }
 
 unsafe extern "C" fn observer_on_standardized_ice_connection_change(
@@ -1579,7 +1587,7 @@ unsafe extern "C" fn observer_on_standardized_ice_connection_change(
     let state = unsafe { &mut *(user_data as *mut PeerConnectionObserverHandlerState) };
     state
         .handler
-        .on_standardized_ice_connection_change(IceConnectionState::from_int(new_state));
+        .on_standardized_ice_connection_change(IceConnectionState::from_raw(new_state));
 }
 
 unsafe extern "C" fn observer_on_ice_gathering_change(new_state: i32, user_data: *mut c_void) {
@@ -1587,7 +1595,7 @@ unsafe extern "C" fn observer_on_ice_gathering_change(new_state: i32, user_data:
     let state = unsafe { &mut *(user_data as *mut PeerConnectionObserverHandlerState) };
     state
         .handler
-        .on_ice_gathering_change(IceGatheringState::from_int(new_state));
+        .on_ice_gathering_change(IceGatheringState::from_raw(new_state));
 }
 
 unsafe extern "C" fn observer_on_ice_candidate_error(
@@ -2178,7 +2186,7 @@ impl PeerConnection {
             |out_transceiver, out_error| unsafe {
                 ffi::webrtc_PeerConnectionInterface_AddTransceiver(
                     self.raw_ref.as_ptr(),
-                    media_type.to_int(),
+                    media_type.to_raw(),
                     init.as_ptr(),
                     out_transceiver,
                     out_error,

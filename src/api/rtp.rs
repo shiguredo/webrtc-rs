@@ -214,7 +214,7 @@ impl<'a> RtpCodecRefMut<'a> {
     }
 
     pub fn set_kind(&mut self, media_type: MediaType) {
-        unsafe { ffi::webrtc_RtpCodec_set_kind(self.raw.as_ptr(), media_type.to_int()) };
+        unsafe { ffi::webrtc_RtpCodec_set_kind(self.raw.as_ptr(), media_type.to_raw()) };
     }
 
     pub fn set_name(&mut self, name: &str) {
@@ -982,7 +982,7 @@ impl<'a> RtpEncodingParametersRef<'a> {
     pub fn network_priority(&self) -> Priority {
         let v =
             unsafe { ffi::webrtc_RtpEncodingParameters_get_network_priority(self.raw.as_ptr()) };
-        Priority::from_int(v)
+        Priority::from_raw(v)
     }
 
     pub fn request_key_frame(&self) -> bool {
@@ -1136,7 +1136,7 @@ impl<'a> RtpEncodingParametersRefMut<'a> {
         unsafe {
             ffi::webrtc_RtpEncodingParameters_set_network_priority(
                 self.raw.as_ptr(),
-                value.to_int(),
+                value.to_raw(),
             );
         }
     }
@@ -1342,23 +1342,23 @@ pub enum Priority {
 }
 
 impl Priority {
-    pub fn to_int(self) -> i32 {
-        match self {
-            Priority::VeryLow => unsafe { ffi::webrtc_Priority_kVeryLow },
-            Priority::Low => unsafe { ffi::webrtc_Priority_kLow },
-            Priority::Medium => unsafe { ffi::webrtc_Priority_kMedium },
-            Priority::High => unsafe { ffi::webrtc_Priority_kHigh },
-            Priority::Unknown(v) => v,
-        }
-    }
-
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         match v {
             x if x == unsafe { ffi::webrtc_Priority_kVeryLow } => Priority::VeryLow,
             x if x == unsafe { ffi::webrtc_Priority_kLow } => Priority::Low,
             x if x == unsafe { ffi::webrtc_Priority_kMedium } => Priority::Medium,
             x if x == unsafe { ffi::webrtc_Priority_kHigh } => Priority::High,
             _ => Priority::Unknown(v),
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        match self {
+            Priority::VeryLow => unsafe { ffi::webrtc_Priority_kVeryLow },
+            Priority::Low => unsafe { ffi::webrtc_Priority_kLow },
+            Priority::Medium => unsafe { ffi::webrtc_Priority_kMedium },
+            Priority::High => unsafe { ffi::webrtc_Priority_kHigh },
+            Priority::Unknown(v) => v,
         }
     }
 }
@@ -1379,25 +1379,7 @@ pub enum DegradationPreference {
 }
 
 impl DegradationPreference {
-    pub fn to_int(self) -> i32 {
-        match self {
-            DegradationPreference::MaintainFramerateAndResolution => unsafe {
-                ffi::webrtc_DegradationPreference_MAINTAIN_FRAMERATE_AND_RESOLUTION
-            },
-            DegradationPreference::MaintainFramerate => unsafe {
-                ffi::webrtc_DegradationPreference_MAINTAIN_FRAMERATE
-            },
-            DegradationPreference::MaintainResolution => unsafe {
-                ffi::webrtc_DegradationPreference_MAINTAIN_RESOLUTION
-            },
-            DegradationPreference::Balanced => unsafe {
-                ffi::webrtc_DegradationPreference_BALANCED
-            },
-            DegradationPreference::Unknown(v) => v,
-        }
-    }
-
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         match v {
             x if x
                 == unsafe {
@@ -1416,6 +1398,24 @@ impl DegradationPreference {
                 DegradationPreference::Balanced
             }
             _ => DegradationPreference::Unknown(v),
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        match self {
+            DegradationPreference::MaintainFramerateAndResolution => unsafe {
+                ffi::webrtc_DegradationPreference_MAINTAIN_FRAMERATE_AND_RESOLUTION
+            },
+            DegradationPreference::MaintainFramerate => unsafe {
+                ffi::webrtc_DegradationPreference_MAINTAIN_FRAMERATE
+            },
+            DegradationPreference::MaintainResolution => unsafe {
+                ffi::webrtc_DegradationPreference_MAINTAIN_RESOLUTION
+            },
+            DegradationPreference::Balanced => unsafe {
+                ffi::webrtc_DegradationPreference_BALANCED
+            },
+            DegradationPreference::Unknown(v) => v,
         }
     }
 }
@@ -1491,12 +1491,12 @@ impl RtpParameters {
         get_optional_scalar(|has, value| unsafe {
             ffi::webrtc_RtpParameters_get_degradation_preference(self.raw.as_ptr(), has, value)
         })
-        .map(DegradationPreference::from_int)
+        .map(DegradationPreference::from_raw)
     }
 
     pub fn set_degradation_preference(&mut self, value: Option<DegradationPreference>) {
         set_optional_scalar(
-            value.map(DegradationPreference::to_int),
+            value.map(DegradationPreference::to_raw),
             |has, value| unsafe {
                 ffi::webrtc_RtpParameters_set_degradation_preference(self.raw.as_ptr(), has, value)
             },
@@ -2003,7 +2003,21 @@ pub enum RtpTransceiverDirection {
 }
 
 impl RtpTransceiverDirection {
-    pub fn to_int(self) -> i32 {
+    pub fn from_raw(value: i32) -> Self {
+        unsafe {
+            if value == ffi::webrtc_RtpTransceiverDirection_kSendRecv {
+                RtpTransceiverDirection::SendRecv
+            } else if value == ffi::webrtc_RtpTransceiverDirection_kSendOnly {
+                RtpTransceiverDirection::SendOnly
+            } else if value == ffi::webrtc_RtpTransceiverDirection_kRecvOnly {
+                RtpTransceiverDirection::RecvOnly
+            } else {
+                RtpTransceiverDirection::Unknown(value)
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
         match self {
             RtpTransceiverDirection::SendRecv => unsafe {
                 ffi::webrtc_RtpTransceiverDirection_kSendRecv
@@ -2036,7 +2050,7 @@ impl RtpTransceiverInit {
 
     pub fn set_direction(&mut self, direction: RtpTransceiverDirection) {
         unsafe {
-            ffi::webrtc_RtpTransceiverInit_set_direction(self.raw.as_ptr(), direction.to_int());
+            ffi::webrtc_RtpTransceiverInit_set_direction(self.raw.as_ptr(), direction.to_raw());
         }
     }
 
@@ -2265,7 +2279,7 @@ pub enum MediaStreamTrackState {
 }
 
 impl MediaStreamTrackState {
-    pub fn from_int(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_MediaStreamTrackInterface_TrackState_kLive {
                 MediaStreamTrackState::Live
@@ -2273,6 +2287,20 @@ impl MediaStreamTrackState {
                 MediaStreamTrackState::Ended
             } else {
                 MediaStreamTrackState::Unknown(value)
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        unsafe {
+            match self {
+                MediaStreamTrackState::Live => {
+                    ffi::webrtc_MediaStreamTrackInterface_TrackState_kLive
+                }
+                MediaStreamTrackState::Ended => {
+                    ffi::webrtc_MediaStreamTrackInterface_TrackState_kEnded
+                }
+                MediaStreamTrackState::Unknown(value) => value,
             }
         }
     }
@@ -2335,7 +2363,7 @@ impl MediaStreamTrack {
     pub fn state(&self) -> MediaStreamTrackState {
         let raw = self.raw_ref.as_ptr();
         let state = unsafe { ffi::webrtc_MediaStreamTrackInterface_state(raw) };
-        MediaStreamTrackState::from_int(state)
+        MediaStreamTrackState::from_raw(state)
     }
 
     pub fn cast_to_video_track(&self) -> VideoTrack {

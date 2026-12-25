@@ -8,7 +8,21 @@ pub enum LibyuvFourcc {
 }
 
 impl LibyuvFourcc {
-    fn as_raw(self) -> u32 {
+    pub fn from_raw(value: u32) -> Option<Self> {
+        unsafe {
+            if value == ffi::libyuv_FOURCC_ARGB {
+                Some(Self::Argb)
+            } else if value == ffi::libyuv_FOURCC_BGRA {
+                Some(Self::Bgra)
+            } else if value == ffi::libyuv_FOURCC_MJPG {
+                Some(Self::Mjpg)
+            } else {
+                None
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> u32 {
         match self {
             LibyuvFourcc::Argb => unsafe { ffi::libyuv_FOURCC_ARGB },
             LibyuvFourcc::Bgra => unsafe { ffi::libyuv_FOURCC_BGRA },
@@ -26,7 +40,23 @@ pub enum LibyuvRotationMode {
 }
 
 impl LibyuvRotationMode {
-    fn as_raw(self) -> i32 {
+    pub fn from_raw(value: i32) -> Option<Self> {
+        unsafe {
+            if value == ffi::libyuv_kRotate0 {
+                Some(Self::Rotate0)
+            } else if value == ffi::libyuv_kRotate90 {
+                Some(Self::Rotate90)
+            } else if value == ffi::libyuv_kRotate180 {
+                Some(Self::Rotate180)
+            } else if value == ffi::libyuv_kRotate270 {
+                Some(Self::Rotate270)
+            } else {
+                None
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
         match self {
             LibyuvRotationMode::Rotate0 => unsafe { ffi::libyuv_kRotate0 },
             LibyuvRotationMode::Rotate90 => unsafe { ffi::libyuv_kRotate90 },
@@ -103,7 +133,7 @@ pub fn convert_from_i420(
             dst_stride_argb,
             width,
             height,
-            fourcc.as_raw(),
+            fourcc.to_raw(),
         ) == 0
     }
 }
@@ -286,7 +316,7 @@ pub fn i420_rotate(
             dst_stride_v,
             width,
             height,
-            mode.as_raw(),
+            mode.to_raw(),
         ) == 0
     }
 }
@@ -677,8 +707,8 @@ pub fn convert_to_i420(
             src_height,
             crop_width,
             crop_height,
-            rotation.as_raw(),
-            fourcc.as_raw(),
+            rotation.to_raw(),
+            fourcc.to_raw(),
         ) == 0
     }
 }

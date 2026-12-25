@@ -17,7 +17,7 @@ pub enum DataChannelState {
 }
 
 impl DataChannelState {
-    pub fn from_int(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_DataChannelInterface_DataState_kConnecting {
                 DataChannelState::Connecting
@@ -29,6 +29,20 @@ impl DataChannelState {
                 DataChannelState::Closed
             } else {
                 DataChannelState::Unknown(value)
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
+        unsafe {
+            match self {
+                DataChannelState::Connecting => {
+                    ffi::webrtc_DataChannelInterface_DataState_kConnecting
+                }
+                DataChannelState::Open => ffi::webrtc_DataChannelInterface_DataState_kOpen,
+                DataChannelState::Closing => ffi::webrtc_DataChannelInterface_DataState_kClosing,
+                DataChannelState::Closed => ffi::webrtc_DataChannelInterface_DataState_kClosed,
+                DataChannelState::Unknown(value) => value,
             }
         }
     }
@@ -63,7 +77,7 @@ impl DataChannel {
     /// DataChannel の状態を取得する。
     pub fn state(&self) -> DataChannelState {
         let state = unsafe { ffi::webrtc_DataChannelInterface_state(self.raw_ref.as_ptr()) };
-        DataChannelState::from_int(state)
+        DataChannelState::from_raw(state)
     }
 
     /// データを送信する。

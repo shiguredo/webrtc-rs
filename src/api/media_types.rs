@@ -9,7 +9,7 @@ pub enum MediaType {
 }
 
 impl MediaType {
-    pub fn from_int(v: i32) -> Self {
+    pub fn from_raw(v: i32) -> Self {
         unsafe {
             if v == ffi::webrtc_MediaType_AUDIO {
                 MediaType::Audio
@@ -21,7 +21,7 @@ impl MediaType {
         }
     }
 
-    pub fn to_int(&self) -> i32 {
+    pub fn to_raw(&self) -> i32 {
         match self {
             MediaType::Audio => unsafe { ffi::webrtc_MediaType_AUDIO },
             MediaType::Video => unsafe { ffi::webrtc_MediaType_VIDEO },

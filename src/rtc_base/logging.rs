@@ -17,11 +17,11 @@ pub mod log {
         Warning,
         Error,
         None,
-        Raw(i32),
+        Unknown(i32),
     }
 
     impl Severity {
-        pub fn from_int(value: i32) -> Self {
+        pub fn from_raw(value: i32) -> Self {
             if value == unsafe { ffi::webrtc_LogSeverity_LS_VERBOSE } {
                 Severity::Verbose
             } else if value == unsafe { ffi::webrtc_LogSeverity_LS_INFO } {
@@ -33,18 +33,18 @@ pub mod log {
             } else if value == unsafe { ffi::webrtc_LogSeverity_LS_NONE } {
                 Severity::None
             } else {
-                Severity::Raw(value)
+                Severity::Unknown(value)
             }
         }
 
-        pub fn to_int(self) -> i32 {
+        pub fn to_raw(self) -> i32 {
             match self {
                 Severity::Verbose => unsafe { ffi::webrtc_LogSeverity_LS_VERBOSE },
                 Severity::Info => unsafe { ffi::webrtc_LogSeverity_LS_INFO },
                 Severity::Warning => unsafe { ffi::webrtc_LogSeverity_LS_WARNING },
                 Severity::Error => unsafe { ffi::webrtc_LogSeverity_LS_ERROR },
                 Severity::None => unsafe { ffi::webrtc_LogSeverity_LS_NONE },
-                Severity::Raw(v) => v,
+                Severity::Unknown(v) => v,
             }
         }
     }
@@ -67,19 +67,19 @@ pub mod log {
 
         /// 重大度を取得する。この重大度より軽いメッセージは出力されない
         pub fn min_severity(&self) -> Severity {
-            Severity::from_int(unsafe { ffi::webrtc_LoggingConfig_min_severity(self.raw.as_ptr()) })
+            Severity::from_raw(unsafe { ffi::webrtc_LoggingConfig_min_severity(self.raw.as_ptr()) })
         }
 
         /// 重大度を設定する。この重大度より軽いメッセージは出力されない
         pub fn set_min_severity(&mut self, severity: Severity) {
             unsafe {
-                ffi::webrtc_LoggingConfig_set_min_severity(self.raw.as_ptr(), severity.to_int())
+                ffi::webrtc_LoggingConfig_set_min_severity(self.raw.as_ptr(), severity.to_raw())
             };
         }
 
         /// 標準エラーへ出力する重大度を取得する。
         pub fn debug_severity(&self) -> Severity {
-            Severity::from_int(unsafe {
+            Severity::from_raw(unsafe {
                 ffi::webrtc_LoggingConfig_debug_severity(self.raw.as_ptr())
             })
         }
@@ -87,7 +87,7 @@ pub mod log {
         /// 標準エラーへ出力する重大度を設定する。
         pub fn set_debug_severity(&mut self, severity: Severity) {
             unsafe {
-                ffi::webrtc_LoggingConfig_set_debug_severity(self.raw.as_ptr(), severity.to_int())
+                ffi::webrtc_LoggingConfig_set_debug_severity(self.raw.as_ptr(), severity.to_raw())
             };
         }
 
@@ -216,7 +216,7 @@ pub mod log {
             return;
         };
         unsafe {
-            ffi::webrtc_LogMessage_Print(severity.to_int(), file.as_ptr(), line, msg.as_ptr())
+            ffi::webrtc_LogMessage_Print(severity.to_raw(), file.as_ptr(), line, msg.as_ptr())
         };
     }
 
@@ -298,7 +298,7 @@ pub mod log {
 
         /// ログの重大度を返す。
         pub fn severity(&self) -> Severity {
-            Severity::from_int(unsafe { ffi::webrtc_LogLineRef_severity(self.raw.as_ptr()) })
+            Severity::from_raw(unsafe { ffi::webrtc_LogLineRef_severity(self.raw.as_ptr()) })
         }
 
         /// ログを発行したキュー名を返す。

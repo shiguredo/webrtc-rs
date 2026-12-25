@@ -1396,24 +1396,38 @@ pub enum VideoEncoderEncodedImageCallbackResultError {
     ErrorSendFailed,
 }
 
+// bindgen が生成する enum 定数の型はターゲットによって i32 と u32 で異なるため、i64 を経由して i32 に揃える。
+fn encoded_image_callback_result_error_raw(value: impl Into<i64>) -> i32 {
+    value.into() as i32
+}
+
 impl VideoEncoderEncodedImageCallbackResultError {
-    fn from_raw(value: i32) -> Self {
-        if value == 0 {
-            Self::Ok
-        } else if value == 1 {
-            Self::ErrorSendFailed
+    pub fn from_raw(value: i32) -> Option<Self> {
+        let ok = encoded_image_callback_result_error_raw(
+            ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK,
+        );
+        let error_send_failed = encoded_image_callback_result_error_raw(
+            ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED,
+        );
+        if value == ok {
+            Some(Self::Ok)
+        } else if value == error_send_failed {
+            Some(Self::ErrorSendFailed)
         } else {
-            panic!(
-                "BUG: unknown EncodedImageCallback::Result::Error value: {}",
-                value
-            );
+            None
         }
     }
 
-    fn to_raw(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
+        let ok = encoded_image_callback_result_error_raw(
+            ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK,
+        );
+        let error_send_failed = encoded_image_callback_result_error_raw(
+            ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED,
+        );
         match self {
-            Self::Ok => 0,
-            Self::ErrorSendFailed => 1,
+            Self::Ok => ok,
+            Self::ErrorSendFailed => error_send_failed,
         }
     }
 }
@@ -1483,7 +1497,13 @@ impl VideoEncoderEncodedImageCallbackResult {
     pub fn error(&self) -> VideoEncoderEncodedImageCallbackResultError {
         let value =
             unsafe { ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_error(self.as_ptr()) };
-        VideoEncoderEncodedImageCallbackResultError::from_raw(value)
+        match VideoEncoderEncodedImageCallbackResultError::from_raw(value) {
+            Some(error) => error,
+            None => panic!(
+                "BUG: unknown EncodedImageCallback::Result::Error value: {}",
+                value
+            ),
+        }
     }
 
     pub fn set_error(&mut self, error: VideoEncoderEncodedImageCallbackResultError) {

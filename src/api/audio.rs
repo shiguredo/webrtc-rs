@@ -277,10 +277,7 @@ pub enum MediaSourceState {
 }
 
 impl MediaSourceState {
-    /// 生の状態値 (`webrtc::MediaSourceInterface::SourceState`) から構築する。
-    ///
-    /// 既知の値は対応するバリアントへ、それ以外の値は `Unknown` へマップする。
-    pub fn from_int(value: i32) -> Self {
+    pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_MediaSourceInterface_SourceState_kInitializing {
                 MediaSourceState::Initializing
@@ -296,8 +293,7 @@ impl MediaSourceState {
         }
     }
 
-    /// 生の状態値 (`webrtc::MediaSourceInterface::SourceState`) を返す。
-    fn to_int(self) -> i32 {
+    pub fn to_raw(self) -> i32 {
         unsafe {
             match self {
                 Self::Initializing => ffi::webrtc_MediaSourceInterface_SourceState_kInitializing,
@@ -344,7 +340,7 @@ unsafe extern "C" fn audio_source_state(
         "audio_source_state: user_data is null"
     );
     let state = unsafe { &*(user_data as *const AudioTrackSourceHandlerState) };
-    state.handler.state().to_int()
+    state.handler.state().to_raw()
 }
 
 unsafe extern "C" fn audio_source_remote(user_data: *mut c_void) -> i32 {
@@ -435,7 +431,7 @@ impl AudioTrackSource {
     /// 音声ソースの状態を返す。
     pub fn state(&self) -> MediaSourceState {
         let state = unsafe { ffi::webrtc_AudioSourceInterface_state(self.raw_ref.as_ptr()) };
-        MediaSourceState::from_int(state)
+        MediaSourceState::from_raw(state)
     }
 
     /// リモートの音声ソースかどうかを返す。
@@ -771,9 +767,6 @@ impl AudioCodecType {
         }
     }
 
-    /// 生のコーデックタイプ値 (`webrtc::AudioEncoder::CodecType`) から構築する。
-    ///
-    /// 既知の値は対応するバリアントへ、それ以外の値は `Unknown` へマップする。
     pub fn from_raw(value: i32) -> Self {
         unsafe {
             if value == ffi::webrtc_AudioEncoder_CodecType_Other {
@@ -794,7 +787,6 @@ impl AudioCodecType {
         }
     }
 
-    /// 生のコーデックタイプ値 (`webrtc::AudioEncoder::CodecType`) を返す。
     pub fn to_raw(self) -> i32 {
         unsafe {
             match self {
@@ -2584,21 +2576,21 @@ pub enum AudioEncoderApplication {
 }
 
 impl AudioEncoderApplication {
+    pub fn from_raw(value: i32) -> Self {
+        if value == unsafe { ffi::webrtc_AudioEncoder_Application_kSpeech } {
+            Self::Speech
+        } else if value == unsafe { ffi::webrtc_AudioEncoder_Application_kAudio } {
+            Self::Audio
+        } else {
+            Self::Unknown(value)
+        }
+    }
+
     pub fn to_raw(self) -> i32 {
         match self {
             Self::Speech => unsafe { ffi::webrtc_AudioEncoder_Application_kSpeech },
             Self::Audio => unsafe { ffi::webrtc_AudioEncoder_Application_kAudio },
             Self::Unknown(value) => value,
-        }
-    }
-
-    pub fn from_raw(raw: i32) -> Self {
-        if raw == unsafe { ffi::webrtc_AudioEncoder_Application_kSpeech } {
-            Self::Speech
-        } else if raw == unsafe { ffi::webrtc_AudioEncoder_Application_kAudio } {
-            Self::Audio
-        } else {
-            Self::Unknown(raw)
         }
     }
 }
@@ -2615,21 +2607,21 @@ pub enum AudioSpeechType {
 }
 
 impl AudioSpeechType {
+    pub fn from_raw(value: i32) -> Self {
+        if value == unsafe { ffi::webrtc_AudioDecoder_SpeechType_kComfortNoise } {
+            Self::ComfortNoise
+        } else if value == unsafe { ffi::webrtc_AudioDecoder_SpeechType_kSpeech } {
+            Self::Speech
+        } else {
+            Self::Unknown(value)
+        }
+    }
+
     pub fn to_raw(self) -> i32 {
         match self {
             Self::Speech => unsafe { ffi::webrtc_AudioDecoder_SpeechType_kSpeech },
             Self::ComfortNoise => unsafe { ffi::webrtc_AudioDecoder_SpeechType_kComfortNoise },
             Self::Unknown(value) => value,
-        }
-    }
-
-    pub fn from_raw(raw: i32) -> Self {
-        if raw == unsafe { ffi::webrtc_AudioDecoder_SpeechType_kComfortNoise } {
-            Self::ComfortNoise
-        } else if raw == unsafe { ffi::webrtc_AudioDecoder_SpeechType_kSpeech } {
-            Self::Speech
-        } else {
-            Self::Unknown(raw)
         }
     }
 }

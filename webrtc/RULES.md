@@ -10,6 +10,8 @@
     - 例えば `webrtc_c/api/rtc_event_log.h` は `api/rtc_event_log/rtc_event_log_factory.h` の型を、ディレクトリを切らずにフラットなファイルへまとめている。
 - C++ 側の `webrtc::Xxx` というクラスは `struct webrtc_Xxx` に対応させる。
 - C++ 側の `webrtc::Xxx` の `Yyy` 関数は `webrtc_Xxx_Yyy` 関数に対応させる。
+- C++ の enum を C API に移植するときは、その enum のすべての列挙子を C API の定数として公開すること
+  - 一部の列挙子だけを公開してはならない
 - `webrtc::scoped_refptr<CppType>` は `struct CType_refcounted*` として扱い、手動で `CType_AddRef` 及び `CType_Release` を呼ぶことで寿命を管理する
   - 対応する型を宣言する時は `WEBRTC_DECLARE_REFCOUNTED(CType)` を、定義する時は `WEBRTC_DEFINE_REFCOUNTED(CType, CppType)` マクロを利用する
   - `struct CType_refcounted*` から `struct CType*` を取得するには `CType_refcounted_get` 関数を利用する

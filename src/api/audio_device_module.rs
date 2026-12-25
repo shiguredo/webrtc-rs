@@ -81,7 +81,7 @@ impl AudioDeviceModule {
         audio_type: AudioDeviceModuleAudioLayer,
     ) -> Result<Self> {
         let raw = NonNull::new(unsafe {
-            ffi::webrtc_CreateAudioDeviceModule(env.as_ptr(), audio_type.to_int())
+            ffi::webrtc_CreateAudioDeviceModule(env.as_ptr(), audio_type.to_raw())
         })
         .ok_or(Error::NullPointer("webrtc_CreateAudioDeviceModule"))?;
         let raw_ref = ScopedRef::<AudioDeviceModuleHandle>::from_raw(raw);
@@ -378,7 +378,38 @@ pub enum AudioDeviceModuleAudioLayer {
 }
 
 impl AudioDeviceModuleAudioLayer {
-    fn to_int(self) -> i32 {
+    pub fn from_raw(value: i32) -> Self {
+        unsafe {
+            if value == ffi::webrtc_AudioDeviceModule_kPlatformDefaultAudio {
+                Self::PlatformDefault
+            } else if value == ffi::webrtc_AudioDeviceModule_kWindowsCoreAudio {
+                Self::WindowsCoreAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kWindowsCoreAudio2 {
+                Self::WindowsCoreAudio2
+            } else if value == ffi::webrtc_AudioDeviceModule_kLinuxAlsaAudio {
+                Self::LinuxAlsaAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kLinuxPulseAudio {
+                Self::LinuxPulseAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kAndroidJavaAudio {
+                Self::AndroidJavaAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kAndroidOpenSLESAudio {
+                Self::AndroidOpenSLESAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kAndroidJavaInputAndOpenSLESOutputAudio
+            {
+                Self::AndroidJavaInputAndOpenSLESOutputAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kAndroidAAudioAudio {
+                Self::AndroidAAudioAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kAndroidJavaInputAndAAudioOutputAudio {
+                Self::AndroidJavaInputAndAAudioOutputAudio
+            } else if value == ffi::webrtc_AudioDeviceModule_kDummyAudio {
+                Self::Dummy
+            } else {
+                Self::Unknown(value)
+            }
+        }
+    }
+
+    pub fn to_raw(self) -> i32 {
         match self {
             AudioDeviceModuleAudioLayer::PlatformDefault => unsafe {
                 ffi::webrtc_AudioDeviceModule_kPlatformDefaultAudio

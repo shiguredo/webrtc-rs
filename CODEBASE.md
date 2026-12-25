@@ -68,3 +68,30 @@ C++ 側が返すエラーと、Rust 側のロジックのエラーを分けて�
   - 検証を追加するか迷ったら「その検証を消すと Rust 側のコードが未定義動作に到達するか」で判断すること。C++ 側の未定義動作は理由にしない
 - 読み取り API の範囲外 index を `Option` や `Error::OutOfIndex` で返す既存の型は、その形に合わせる
 - C ラッパー (webrtc_c) は `webrtc/RULES.md` のとおり検証を持たない
+
+### enum の追加
+
+C++ の enum に対応する公開 enum を追加するときは、その enum のすべての列挙子を variant として定義すること。
+C API にその列挙子の定数が公開されていない場合は、先に C API の定数を追加すること。
+
+### enum の raw 値変換
+
+C API の整数値に対応する公開 enum は、raw 値との変換を `from_raw` / `to_raw` で提供すること。
+`from_int` / `to_int` のような別名は使わない。
+
+- すべての数値 enum に `pub fn from_raw` と `pub fn to_raw` を定義すること
+  - raw 値の型は C API が扱う値の型に合わせる
+    - 通常は `i32`
+    - `LibyuvFourcc` は `u32`
+  - 値は C API の定数から取得すること
+- 未知の値を保持する variant がある enum は、`from_raw` が `Self` を返し、未知の値をその variant に保持すること
+  - 未知の値は通常 `Unknown(i32)` で保持する
+  - 次の場合は `Unknown` ではなく、値の意味に合った別の名前 (例: `Other(i32)`) を付ける
+    - `Unknown` という名前が既存の variant と重複する場合
+    - `Unknown` の意味が既存の値と紛らわしい場合
+      - 例: `TransformableFrameDirection` は方向不明を表す `Unknown` を既に持つため、定義外の値は `Other(i32)` で保持する
+    - C++ 側で enum に列挙された名前以外の値が意図的に設定されることが想定されている場合
+  - `to_raw` は未知値 variant が保持する値もそのまま返すこと
+- 未知の値を保持する variant がない enum は、`from_raw` が `Option<Self>` を返し、未知の値は `None` にすること
+- C++ オブジェクトのポインタを受け取る `from_raw` はこの規約の対象外とし、現在の可視性と契約を維持すること
+- 整数 enum に対応しない型 (エラー型や variant を表す型など) はこの規約の対象外とする
