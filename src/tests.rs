@@ -8325,8 +8325,12 @@ fn libyuv_raw_round_trip() {
 #[test]
 fn video_encoder_encoded_image_callback_result_error_raw_round_trip() {
     // raw 値が C API の定数と一致し、from_raw と to_raw で往復することを確認する。
-    let ok = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK as i32;
-    let error_send_failed = ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED as i32;
+    let ok = i64::from(
+        ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_OK,
+    ) as i32;
+    let error_send_failed = i64::from(
+        ffi::webrtc_VideoEncoder_EncodedImageCallback_Result_Error_webrtc_VideoEncoder_EncodedImageCallback_Result_Error_ERROR_SEND_FAILED,
+    ) as i32;
     assert_eq!(VideoEncoderEncodedImageCallbackResultError::Ok.to_raw(), ok);
     assert_eq!(
         VideoEncoderEncodedImageCallbackResultError::ErrorSendFailed.to_raw(),
