@@ -672,14 +672,24 @@ impl Drop for PeerConnectionRtcConfiguration {
 /// IceTransportsType のラッパー。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IceTransportsType {
+    None,
     Relay,
+    NoHost,
+    All,
     Unknown(i32),
 }
 
 impl IceTransportsType {
     pub fn from_raw(value: i32) -> Self {
-        if value == unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kRelay } {
+        if value == unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kNone } {
+            Self::None
+        } else if value == unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kRelay } {
             Self::Relay
+        } else if value == unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kNoHost }
+        {
+            Self::NoHost
+        } else if value == unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kAll } {
+            Self::All
         } else {
             Self::Unknown(value)
         }
@@ -687,8 +697,17 @@ impl IceTransportsType {
 
     pub fn to_raw(self) -> i32 {
         match self {
+            IceTransportsType::None => unsafe {
+                ffi::webrtc_PeerConnectionInterface_IceTransportsType_kNone
+            },
             IceTransportsType::Relay => unsafe {
                 ffi::webrtc_PeerConnectionInterface_IceTransportsType_kRelay
+            },
+            IceTransportsType::NoHost => unsafe {
+                ffi::webrtc_PeerConnectionInterface_IceTransportsType_kNoHost
+            },
+            IceTransportsType::All => unsafe {
+                ffi::webrtc_PeerConnectionInterface_IceTransportsType_kAll
             },
             IceTransportsType::Unknown(v) => v,
         }

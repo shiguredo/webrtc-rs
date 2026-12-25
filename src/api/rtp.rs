@@ -1999,6 +1999,8 @@ pub enum RtpTransceiverDirection {
     SendRecv,
     SendOnly,
     RecvOnly,
+    Inactive,
+    Stopped,
     Unknown(i32),
 }
 
@@ -2011,6 +2013,10 @@ impl RtpTransceiverDirection {
                 RtpTransceiverDirection::SendOnly
             } else if value == ffi::webrtc_RtpTransceiverDirection_kRecvOnly {
                 RtpTransceiverDirection::RecvOnly
+            } else if value == ffi::webrtc_RtpTransceiverDirection_kInactive {
+                RtpTransceiverDirection::Inactive
+            } else if value == ffi::webrtc_RtpTransceiverDirection_kStopped {
+                RtpTransceiverDirection::Stopped
             } else {
                 RtpTransceiverDirection::Unknown(value)
             }
@@ -2027,6 +2033,12 @@ impl RtpTransceiverDirection {
             },
             RtpTransceiverDirection::RecvOnly => unsafe {
                 ffi::webrtc_RtpTransceiverDirection_kRecvOnly
+            },
+            RtpTransceiverDirection::Inactive => unsafe {
+                ffi::webrtc_RtpTransceiverDirection_kInactive
+            },
+            RtpTransceiverDirection::Stopped => unsafe {
+                ffi::webrtc_RtpTransceiverDirection_kStopped
             },
             RtpTransceiverDirection::Unknown(v) => v,
         }

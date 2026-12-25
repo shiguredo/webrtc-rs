@@ -1,7 +1,7 @@
 # C++ の enum にある未公開の値を Rust の enum に追加する
 
 - Created: 2026-12-25
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-25
 - Branch: feature/add-missing-enum-variants
 - Polished: {YYYY-MM-DD}
 
@@ -53,3 +53,10 @@
 ## 関連 issue
 
 - `0131-change-unify-enum-raw-api.md`
+
+## 解決方法
+
+- `webrtc_MediaType_DATA` / `webrtc_MediaType_UNSUPPORTED` / `webrtc_MediaType_ANY`、`webrtc_PeerConnectionInterface_IceTransportsType_kNone` / `webrtc_PeerConnectionInterface_IceTransportsType_kNoHost` / `webrtc_PeerConnectionInterface_IceTransportsType_kAll`、`webrtc_RtpTransceiverDirection_kInactive` / `webrtc_RtpTransceiverDirection_kStopped` を C API に追加した
+- `MediaType` に `Data` / `Unsupported` / `Any`、`IceTransportsType` に `None` / `NoHost` / `All`、`RtpTransceiverDirection` に `Inactive` / `Stopped` を追加し、`from_raw` / `to_raw` を C API 定数に対応させた
+- 追加した variant と C API 定数の往復テストを追加した
+- `CHANGES.md` の `## develop` に `[ADD]` を追加した

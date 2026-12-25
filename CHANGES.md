@@ -30,6 +30,10 @@
   - @melpon
 - [CHANGE] `TransformableFrameDirection` の `Unknown(i32)` を削除し、値を持たない `Unknown` と定義外の値を保持する `Other(i32)` を用意する
   - @melpon
+- [ADD] `MediaType`、`IceTransportsType`、`RtpTransceiverDirection` に不足していた variant と C API の定数を追加する
+  - `MediaType` に `Data` / `Unsupported` / `Any`、`IceTransportsType` に `None` / `NoHost` / `All`、`RtpTransceiverDirection` に `Inactive` / `Stopped` を追加する
+  - webrtc_c に `webrtc_MediaType_DATA` / `webrtc_MediaType_UNSUPPORTED` / `webrtc_MediaType_ANY`、`webrtc_PeerConnectionInterface_IceTransportsType_kNone` / `webrtc_PeerConnectionInterface_IceTransportsType_kNoHost` / `webrtc_PeerConnectionInterface_IceTransportsType_kAll`、`webrtc_RtpTransceiverDirection_kInactive` / `webrtc_RtpTransceiverDirection_kStopped` を追加する
+  - @melpon
 - [ADD] 数値 enum の `from_raw` / `to_raw` を公開する
   - 片方向だけだった変換関数と非公開だった変換関数を公開し、すべての数値 enum で両方向の変換を利用できるようにする
   - 未知の値を保持するバリアントがない enum の `from_raw` は、未知の値に対して `None` を返す

@@ -82,7 +82,13 @@ webrtc_PeerConnectionInterface_RTCConfiguration_get_servers(
     struct webrtc_PeerConnectionInterface_RTCConfiguration* self);
 typedef int webrtc_PeerConnectionInterface_IceTransportsType;
 WEBRTC_EXPORT extern const int
+    webrtc_PeerConnectionInterface_IceTransportsType_kNone;
+WEBRTC_EXPORT extern const int
     webrtc_PeerConnectionInterface_IceTransportsType_kRelay;
+WEBRTC_EXPORT extern const int
+    webrtc_PeerConnectionInterface_IceTransportsType_kNoHost;
+WEBRTC_EXPORT extern const int
+    webrtc_PeerConnectionInterface_IceTransportsType_kAll;
 WEBRTC_EXPORT void webrtc_PeerConnectionInterface_RTCConfiguration_set_type(
     struct webrtc_PeerConnectionInterface_RTCConfiguration* self,
     webrtc_PeerConnectionInterface_IceTransportsType type);
