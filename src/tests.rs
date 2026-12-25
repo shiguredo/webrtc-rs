@@ -582,14 +582,29 @@ fn sdp_type_round_trip() {
 
 #[test]
 fn media_type_constants() {
-    assert_eq!(
-        MediaType::from_raw(MediaType::Audio.to_raw()),
-        MediaType::Audio
-    );
-    assert_eq!(
-        MediaType::from_raw(MediaType::Video.to_raw()),
-        MediaType::Video
-    );
+    // C 側の定数と Rust 側の値が双方向に対応していることを確認する。
+    let cases = [
+        (unsafe { ffi::webrtc_MediaType_AUDIO }, MediaType::Audio),
+        (unsafe { ffi::webrtc_MediaType_VIDEO }, MediaType::Video),
+        (unsafe { ffi::webrtc_MediaType_DATA }, MediaType::Data),
+        (
+            unsafe { ffi::webrtc_MediaType_UNSUPPORTED },
+            MediaType::Unsupported,
+        ),
+        (unsafe { ffi::webrtc_MediaType_ANY }, MediaType::Any),
+    ];
+    for (value, expected) in cases {
+        assert_eq!(
+            expected.to_raw(),
+            value,
+            "MediaType の to_raw が定数に対応していません"
+        );
+        assert_eq!(
+            MediaType::from_raw(value),
+            expected,
+            "MediaType の from_raw が定数に対応していません"
+        );
+    }
 
     // 未知の値は Unknown として保持され、同じ値へ戻ることを確認する。
     assert_eq!(MediaType::from_raw(999), MediaType::Unknown(999));
@@ -8162,6 +8177,41 @@ fn peer_connection_enum_raw_unknown_round_trip() {
 }
 
 #[test]
+fn ice_transports_type_from_raw_and_to_raw() {
+    // C 側の定数と Rust 側の値が双方向に対応していることを確認する。
+    let cases = [
+        (
+            unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kNone },
+            IceTransportsType::None,
+        ),
+        (
+            unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kRelay },
+            IceTransportsType::Relay,
+        ),
+        (
+            unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kNoHost },
+            IceTransportsType::NoHost,
+        ),
+        (
+            unsafe { ffi::webrtc_PeerConnectionInterface_IceTransportsType_kAll },
+            IceTransportsType::All,
+        ),
+    ];
+    for (value, expected) in cases {
+        assert_eq!(
+            IceTransportsType::from_raw(value),
+            expected,
+            "IceTransportsType の from_raw が定数に対応していません"
+        );
+        assert_eq!(
+            expected.to_raw(),
+            value,
+            "IceTransportsType の to_raw が定数に対応していません"
+        );
+    }
+}
+
+#[test]
 fn rtp_enum_raw_unknown_round_trip() {
     // 未知の値を保持するバリアントを持つ enum が、未知の値をそのまま保持して返すことを確認する。
     let value = 123456;
@@ -8179,6 +8229,45 @@ fn rtp_enum_raw_unknown_round_trip() {
         RtpTransceiverDirection::Unknown(value)
     );
     assert_eq!(RtpTransceiverDirection::Unknown(value).to_raw(), value);
+}
+
+#[test]
+fn rtp_transceiver_direction_from_raw_and_to_raw() {
+    // C 側の定数と Rust 側の値が双方向に対応していることを確認する。
+    let cases = [
+        (
+            unsafe { ffi::webrtc_RtpTransceiverDirection_kSendRecv },
+            RtpTransceiverDirection::SendRecv,
+        ),
+        (
+            unsafe { ffi::webrtc_RtpTransceiverDirection_kSendOnly },
+            RtpTransceiverDirection::SendOnly,
+        ),
+        (
+            unsafe { ffi::webrtc_RtpTransceiverDirection_kRecvOnly },
+            RtpTransceiverDirection::RecvOnly,
+        ),
+        (
+            unsafe { ffi::webrtc_RtpTransceiverDirection_kInactive },
+            RtpTransceiverDirection::Inactive,
+        ),
+        (
+            unsafe { ffi::webrtc_RtpTransceiverDirection_kStopped },
+            RtpTransceiverDirection::Stopped,
+        ),
+    ];
+    for (value, expected) in cases {
+        assert_eq!(
+            RtpTransceiverDirection::from_raw(value),
+            expected,
+            "RtpTransceiverDirection の from_raw が定数に対応していません"
+        );
+        assert_eq!(
+            expected.to_raw(),
+            value,
+            "RtpTransceiverDirection の to_raw が定数に対応していません"
+        );
+    }
 }
 
 #[test]

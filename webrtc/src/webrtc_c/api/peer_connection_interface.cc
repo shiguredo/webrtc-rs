@@ -363,8 +363,17 @@ webrtc_PeerConnectionInterface_RTCConfiguration_get_servers(
       &config->servers);
 }
 WEBRTC_EXPORT extern const int
+    webrtc_PeerConnectionInterface_IceTransportsType_kNone = static_cast<int>(
+        webrtc::PeerConnectionInterface::IceTransportsType::kNone);
+WEBRTC_EXPORT extern const int
     webrtc_PeerConnectionInterface_IceTransportsType_kRelay = static_cast<int>(
         webrtc::PeerConnectionInterface::IceTransportsType::kRelay);
+WEBRTC_EXPORT extern const int
+    webrtc_PeerConnectionInterface_IceTransportsType_kNoHost = static_cast<int>(
+        webrtc::PeerConnectionInterface::IceTransportsType::kNoHost);
+WEBRTC_EXPORT extern const int
+    webrtc_PeerConnectionInterface_IceTransportsType_kAll = static_cast<int>(
+        webrtc::PeerConnectionInterface::IceTransportsType::kAll);
 WEBRTC_EXPORT void webrtc_PeerConnectionInterface_RTCConfiguration_set_type(
     struct webrtc_PeerConnectionInterface_RTCConfiguration* self,
     webrtc_PeerConnectionInterface_IceTransportsType type) {
