@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 mod helpers;
 use helpers::{
-    create_answer, create_offer, set_local_description, set_remote_description,
+    AudioInput, create_answer, create_offer, set_local_description, set_remote_description,
     with_connected_audio_peers_and_factory,
 };
 
@@ -6397,7 +6397,7 @@ fn audio_track_source_used_by_audio_rtp_sender() {
     // Windows では libwebrtc の WinsockInitializer で Winsock を初期化する。
     let _winsock = initialize_winsock();
 
-    with_connected_audio_peers_and_factory(|factory, sender, _receiver| {
+    with_connected_audio_peers_and_factory(AudioInput::Dummy, |factory, sender, _receiver| {
         // 独自ソースと音声トラックを生成する。
         let (source, shared, events_rx) = create_test_audio_source();
         let track = factory
@@ -6679,7 +6679,7 @@ fn audio_frame_transformer_receives_audio_frames() {
         observations
     }
 
-    with_connected_audio_peers_and_factory(|_factory, sender, receiver| {
+    with_connected_audio_peers_and_factory(AudioInput::Pcm, |_factory, sender, receiver| {
         // 音声フレームの観測結果をテスト本体へ渡すチャネル。
         let (sender_observations_tx, sender_observations_rx) =
             mpsc::channel::<AudioFrameObservation>();
@@ -6872,7 +6872,7 @@ fn frame_transformer_delivers_transformed_frame_asynchronously() {
         }
     }
 
-    with_connected_audio_peers_and_factory(|_factory, sender, receiver| {
+    with_connected_audio_peers_and_factory(AudioInput::Pcm, |_factory, sender, receiver| {
         // TransformedFrameDelivery が Send + Sync + Clone であることを型で確認する。
         fn assert_send_sync_clone<T: Send + Sync + Clone>() {}
         assert_send_sync_clone::<TransformedFrameDelivery>();

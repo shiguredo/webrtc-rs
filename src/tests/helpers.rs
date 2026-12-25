@@ -345,11 +345,24 @@ fn create_pcm_audio_device_module(thread: &Thread) -> AudioDeviceModule {
     }
 }
 
-/// PCM を注入する音声の送受信 PeerConnection を接続し、テスト本体を実行する。
+/// 接続に使う ADM の音声入力。
+#[derive(Clone, Copy)]
+pub(super) enum AudioInput {
+    /// PCM を注入する ADM を使う。
+    Pcm,
+    /// 音声を供給しない Dummy の ADM を使う。
+    ///
+    /// 独自 [AudioTrackSource] から音声を注入するテスト用。ADM からも PCM を注入すると、
+    /// 同じ送信ストリームへ 2 つのスレッドから音声が届いて libwebrtc の race checker が
+    /// 失敗するため、ADM から音声を供給しない。
+    Dummy,
+}
+
+/// 指定した音声入力の ADM を使う音声の送受信 PeerConnection を接続し、テスト本体を実行する。
 ///
 /// 接続後に [PeerConnectionFactory]、送信側の [RtpSender]、受信側の [RtpReceiver] を渡す。
 /// 呼び出し側は事前に Winsock を初期化しておくこと。
-pub(super) fn with_connected_audio_peers_and_factory<F>(test: F)
+pub(super) fn with_connected_audio_peers_and_factory<F>(input: AudioInput, test: F)
 where
     F: FnOnce(&PeerConnectionFactory, &mut RtpSender, &mut RtpReceiver),
 {
@@ -357,7 +370,15 @@ where
     let mut signaling = Thread::new();
     network.start();
     signaling.start();
-    let adm = create_pcm_audio_device_module(&network);
+    // Dummy の ADM は生成に Environment を必要とする。ADM より長く生存させる。
+    let environment = Environment::new();
+    let adm = match input {
+        AudioInput::Pcm => create_pcm_audio_device_module(&network),
+        AudioInput::Dummy => unsafe {
+            AudioDeviceModule::new(&network, &environment, AudioDeviceModuleAudioLayer::Dummy)
+        }
+        .expect("AudioDeviceModule の生成に失敗しました"),
+    };
 
     let dec_audio = AudioDecoderFactory::builtin();
     let enc_audio = AudioEncoderFactory::builtin();
